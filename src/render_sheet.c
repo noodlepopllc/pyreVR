@@ -6,6 +6,7 @@
 #include "mannequin.h"
 #include "humanoid_data.h"
 #include "asset_io.h"
+#include "pvr_image.h"
 
 #define SHEET_COLS 4
 #define MAX_CELLS  32
@@ -72,32 +73,12 @@ static void draw_floor_grid(void) {
     }
 }
 
+/* pvr_image.h owns the format now. The version this replaced wrote unpadded rows, which only read
+   back correctly when the sheet width happened to be a multiple of four. */
 static int write_bmp_24(const char *path, const uint32_t *rgb, int w, int h) {
-    FILE *f = fopen(path, "wb");
-    if (!f) return 0;
-    int row_bytes = w * 3;
-    int img_bytes = row_bytes * h;
-    int file_size = 54 + img_bytes;
-
-    uint8_t hdr[54] = {
-        'B','M', file_size, file_size>>8, file_size>>16, file_size>>24,
-        0,0,0,0, 54,0,0,0, 40,0,0,0,
-        w, w>>8, w>>16, w>>24, h, h>>8, h>>16, h>>24,
-        1,0, 24,0, 0,0,0,0,
-        img_bytes, img_bytes>>8, img_bytes>>16, img_bytes>>24
-    };
-    fwrite(hdr, 1, 54, f);
-
-    for (int y = h - 1; y >= 0; y--) {
-        for (int x = 0; x < w; x++) {
-            uint32_t c = rgb[y * w + x];
-            uint8_t bgr[3] = { (uint8_t)(c & 0xFF), (uint8_t)((c >> 8) & 0xFF), (uint8_t)((c >> 16) & 0xFF) };
-            fwrite(bgr, 1, 3, f);
-        }
-    }
-    fclose(f);
-    return 1;
+    return pvr_bmp_write(path, rgb, w, h);
 }
+
 
 static void usage(const char *argv0) {
     printf("Usage: %s [-k|--keys | -s|--samples] [-n N] [character.txt] [anim_clip.txt] [out.bmp]\n", argv0);

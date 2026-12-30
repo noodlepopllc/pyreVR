@@ -12,6 +12,10 @@ bin/
 # Rendered preview output from render_sheet.exe
 *.bmp
 
+# Images the probes and --bmp runs leave behind. Version the art or golden frames you want with:
+#   git add -f assets/sky.pcx gold/frame_0.pcx
+scratch/*.pcx
+
 # Vendored TinyCC toolchain (untracked ~ grab your own tcc/ to run build.sh)
 tcc/
 
