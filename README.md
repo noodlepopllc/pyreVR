@@ -43,6 +43,11 @@ before.
 | **`src/char_editor.c`** | **Win32 Character & Timeline Studio.** Double-buffered GDI window (`BitBlt`), frame pacer at `PVR_TARGET_FPS` (30 by default, set in `pvr_engine.h`), visual timeline + acceleration curve editor with switchable 8- or 16-slot tracks (`R`), and 3D hitbox gizmos. |
 | **`src/fighter_game.c`** | **Playable Demo Game.** Loads `character.txt` / `anim_clip.txt` / `level.txt` (falling back to the built-in mesh, a 3-key jab clip, and a default courtyard), and layers hit-stop, knockback, pushbox separation, block states, voxel gravity, jumping, ledge step-up, and a sparring AI on top of the engine. |
 | **`src/voxel_editor.c`** | **Win32 Voxel Block Builder.** Place and erase blocks in a live 3D viewport, scale the preview dummy, load arena presets, and save/load `level.txt` for use by `fighter_game.exe`. |
+| **`src/pyre_vm.h`** | **Scripting Core.** Tokenizer, integer data stack, arity-checked word dispatch. Knows nothing about voxels or meshes: words reach their state through an opaque `ctx`, so a new domain is a new word table, never an edit here. |
+| **`src/pyre_run.c`** | **Console Script Runner.** Runs a level build script with no window, decides what the frames it produces become, and exits nonzero when an `assert-` fails. The headless front door for the same operations the GUI editors perform. |
+| **`src/pyre_words_world.h`** | **World Word Table.** The voxel/box/stairs/camera words, each a thin wrapper over the same C functions the editor keys call. Registers itself into a `PyreVm` through `ctx`, which is the seam every future domain (meshes, bones, animation) will use. |
+| **`src/pvr_image.h`** | **Stored Images.** Header-only PCX and BMP codecs, so a frame or an authored sprite can live on disk and come back byte-identically. PCX is the storage format (8-bit indexed, RLE, no dependencies); BMP exists only to talk to paint programs. Also `pvr_blit`/`pvr_stretch`, which put images into the background and overlay layers. |
+| **`src/pcxtool.c`** | **Image Pipeline Utility.** Console converter between BMP and PCX in both directions, plus `--info` (dimensions, colour count) and `--compare` (exit nonzero unless two files decode identically), which is what turns a PCX into a golden image. |
 | **`src/render_sheet.c`** | **Headless Animation Contact Sheet.** Console tool (no window) that writes a 24-bit BMP grid from an `anim_clip.txt`, in either **keyframe mode** (one cell per authored pose) or **sample mode** (evenly spaced interpolated frames), for reviewing an animation without opening the editor. |
 | **`documents/LLM_ANIMATOR_GUIDE.md`** | **Authoring Reference.** The `K\|` line format, the 16-bone hierarchy with sign conventions and anatomical limits, collision-role defaults, and how to read a contact sheet. Written for an AI or human editing `anim_clip.txt` directly. |
 
@@ -52,7 +57,7 @@ before.
 
 Builds require no dependencies beyond the bundled `tcc/` folder. **This folder is git-ignored**, so on a fresh
 clone drop a [TinyCC](https://bellard.org/tcc/) Windows build in as `tcc/` (the compiler binary must be
-`tcc/tcc.exe`). Then run [`build.sh`](build.sh) from the repo root to compile all four executables into `bin/`:
+`tcc/tcc.exe`). Then run [`build.sh`](build.sh) from the repo root to compile every target into `bin/`:
 
 ```sh
 ./build.sh
@@ -66,6 +71,8 @@ tcc/tcc.exe -O2 -Isrc src/char_editor.c  src/pvr_engine.c src/mannequin.c -luser
 tcc/tcc.exe -O2 -Isrc src/fighter_game.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/fighter_game.exe
 tcc/tcc.exe -O2 -Isrc src/voxel_editor.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/voxel_editor.exe
 tcc/tcc.exe -O2 -Isrc src/render_sheet.c src/pvr_engine.c src/mannequin.c -o bin/render_sheet.exe
+tcc/tcc.exe -O2 -Isrc src/pyre_run.c    src/pvr_engine.c src/mannequin.c -o bin/pyre_run.exe
+tcc/tcc.exe -O2 -Isrc src/pcxtool.c                                     -o bin/pcxtool.exe
 
 ./bin/char_editor.exe
 ```
@@ -179,7 +186,156 @@ blend settles even if a limit would otherwise keep it moving.
 
 ---
 
-## 5. Plain-Text Asset Formats (`|`-Delimited)
+## 5. Voxel Block Builder (`bin/voxel_editor.exe`)
+
+Builds the `32x16x32` arena that `fighter_game.exe` loads. Everything is placed on the block grid, and the
+HUD always shows the live block and triangle counts.
+
+| Key | Action |
+| :--- | :--- |
+| `W` `A` `S` `D` | Move the cursor along the ground |
+| `Q` / `E` | Lower / raise the cursor (its height clamps to the grid) |
+| `Left click` | Place a block at the cursor |
+| `Right click` | Erase the block under the cursor |
+| `1` – `9` | Pick the material (0 erases) |
+| `F` / `Shift + F` | Fill / carve the marked box with the current material |
+| `G` | Mark the cursor as a box corner — the selection then draws as a wireframe while you move |
+| `H` | Toggle the fill between solid and hollow (shell only) |
+| `Shift + G` | Clear the marked corner |
+| `O` / `P` | Load / save `level.txt` |
+
+Because the mesher merges coplanar neighbours, a filled region costs the same as one box: an 8x6x8 hollow
+building is 192 blocks but 12 triangles, exactly what a single meshed box would emit. `voxel_fill_box` is in
+`voxel_world.h`, so a headless tool can fill the same way without the GUI, and so can the wireframe
+(`voxel_draw_box_outline`).
+
+---
+
+## 6. Build Scripts (`bin/pyre_run.exe`)
+
+A level can be authored instead of painted. `pyre_run` is a console tool — no window, no GUI
+libraries — that runs a small postfix language whose words call the same C functions the editor's
+keys call, so a scripted arena and a hand-built one cannot drift apart.
+
+```sh
+./bin/pyre_run.exe town.txt                      # build it and report
+./bin/pyre_run.exe town.txt --save level.txt     # ... and write the level the game loads
+./bin/pyre_run.exe town.txt --bmp "view_%d.bmp"  # ... and write every frame it renders
+./bin/pyre_run.exe town.txt --hash               # ... or read the frames and write nothing
+./bin/pyre_run.exe -e "0 0 31 31 3 floor count"  # one line, for a quick question
+./bin/pyre_run.exe --words                       # the whole vocabulary, with signatures
+```
+
+Arguments come first, then the word, so `x y z mat set` reads exactly like `voxel_set(x,y,z,mat)`.
+Everything is integers: grid cells for words that address the block grid, millimetres and
+milliradians for words that address world space. That keeps every literal in a file exactly
+reproducible and lets a script and the engine never disagree about a number.
+
+| Word | Stack | |
+| :--- | :--- | :--- |
+| `clear` | `( -- )` | empty world |
+| `set` | `( x y z mat -- )` | one block |
+| `fill-box` | `( ax ay az bx by bz mat hollow -- )` | corners in any order, clipped to the grid |
+| `box` / `hollow-box` / `carve` | `( ax ay az bx by bz mat -- )` | solid / shell / remove |
+| `floor` | `( x0 z0 x1 z1 mat -- )` | ground plane at `y = 0` |
+| `stairs` | `( x y z dir rise mat -- )` | climbable steps; `dir` 0 `+x` 1 `-x` 2 `+z` 3 `-z` |
+| `get` / `count` / `tris` | `( x y z -- mat )` `( -- cells)` `( -- tris)` | queries |
+| `camera` | `( x_mm y_mm z_mm yaw_mrad pitch_mrad -- )` | pitch positive = looking down |
+| `render` | `( -- )` | produce one frame for the host to consume |
+| `show` | `( n -- )` | print a value |
+| `assert-eq` / `assert-le` | `( a b -- )` `( n limit -- )` | checks; failure means exit code 1 |
+
+The assertions are the point: a script that only describes is documentation, and a script that
+asserts is a test. `town.txt` in the repo root builds a walled courtyard and finishes with
+`tris 2000 assert-le`, so `sh build.sh && ./bin/pyre_run.exe town.txt` is a check that a
+renderer-visible budget regression cannot slip through.
+
+Out-of-range coordinates and out-of-palette materials are errors, not silent no-ops the way they
+are in the editor — a build that drops one wall because of a typo and looks fine is the worst
+failure a scripted level can have.
+
+### Scripts produce data, programs produce files
+
+A script never names a file format. `render` produces a pixel array and hands it to a frame sink
+that the *host* registered; `pyre_run` attaches a BMP writer to that sink for `--bmp`, and a
+checksum reader for `--hash`. The same script therefore works under a host that writes PNGs, blits
+to a window, or compares frames against a golden image, without a single line of it changing — and
+it stays usable in a build that wants no images at all.
+
+That is the general rule for anything that runs this language: words push values into the engine's
+own arrays and never touch disk or an encoder, because a format mentioned in a word table is a
+format baked into every script written afterwards. `--hash` exists to prove it — it reads the exact
+frames `--bmp` writes and reports a fingerprint instead, so two different programs running one
+script can be checked against each other without decoding a file.
+
+---
+
+## 7. Stored Images: PCX on Disk, BMP at the Border
+
+Engine art is stored as **PCX** — 8-bit indexed pixels with a palette and a run-length encoding.
+It is a deliberately small format: a decoder is a `while` loop and an encoder fits on one screen,
+which matters when the project has no dependencies, and it is **lossless on everything this engine
+draws**, because flat-shaded scenes, sky gradients and HUD panels are under 256 colours by
+construction. A rendered frame of the sample town is 2,764,854 bytes as a BMP and **33,514 bytes**
+as a PCX, and decodes back to the identical pixels.
+
+BMP is supported in the other direction only: it is what a paint program can write, so art gets
+authored as BMP and converted. `src/pvr_image.h` is header-only, and everything downstream — the
+background and overlay layers, the 3D pass, a script's pixel array — sees one decoded thing:
+`w`, `h`, and a `w*h` array of `0x00RRGGBB`.
+
+```sh
+./bin/pcxtool.exe art.bmp sky.pcx           # author a PCX from a paint program's output
+./bin/pcxtool.exe sky.pcx preview.bmp       # get it back out to look at in any viewer
+./bin/pcxtool.exe --info sky.pcx            # dimensions, indexed or truecolour, colour count
+./bin/pcxtool.exe --compare a.pcx b.pcx     # exit 1 unless the two decode identically
+```
+
+`--compare` is the reason this is more than a converter. PCX output is deterministic — the palette
+is built in first-seen pixel order, so the same pixels always produce the same bytes — which means
+a rendered frame can be committed as a **golden image** and checked in CI:
+
+```sh
+./bin/pyre_run.exe town.txt --bmp gold/frame_%d.pcx    # once, then committed
+./bin/pyre_run.exe town.txt --bmp out/frame_%d.pcx     # every change afterwards
+./bin/pcxtool.exe --compare gold/frame_0.pcx out/frame_0.pcx
+```
+
+A source with more than 256 colours — a photograph, a render with real lighting — cannot be stored
+exactly, so it is reduced to a 6x6x6 colour cube, whose worst per-channel error is 25. The tool
+says so when it happens, and `--info` reports the colour count so the answer is never guesswork.
+
+To put an image on screen, load it and blit into whichever layer it belongs to:
+
+```c
+#include "pvr_image.h"
+
+PvrImage sky, hud;
+pvr_image_load("assets/sky.pcx", &sky);      /* or .bmp, the extension picks the codec */
+pvr_stretch(pvr_get_background(), &sky, 0, 0, PVR_WIDTH, PVR_HEIGHT, -1);
+
+pvr_image_load("assets/panel.pcx", &hud);
+pvr_blit(pvr_get_overlay(), &hud, 16, 16, 0x000000);   /* last argument = colour key */
+```
+
+PCX has no alpha channel, so transparency in a UI sprite is a **colour key**: pass the value to
+skip and those pixels leave the destination alone. Index 0 is the convention, since a PCX editor
+puts the unused entries there. Anything not the key is written opaque, so this composites over the
+3D pass with no blending at all, which is what a HUD wants.
+
+**Verified** — every claim above is checked without opening a window (`scratch/probe_img.c`):
+lossless round trips including odd widths that need `bpl` padding and runs of values above `0xC0`;
+the exact RLE byte count for a row of 320 identical pixels, which proves the 63-per-run cap; a
+hand-written PCX decoded to the palette entries it declares; truncated and `0xC0`-containing files
+rejected instead of hanging; 8-bit and 32-bit and top-down BMPs decoded from hand-built files;
+`BMP -> PCX -> BMP` byte-identical; and the two blits clipping, keying and stretching correctly
+against the framebuffer's stride. Both PCX directions were additionally cross-checked against an
+independent implementation (Pillow): our files decode to identical pixels under its reader, and a
+file it writes decodes identically under ours.
+
+---
+
+## 8. Plain-Text Asset Formats (`|`-Delimited)
 
 All three formats are line-oriented: one record per line, fields separated by `|`, and `#` introduces a comment.
 

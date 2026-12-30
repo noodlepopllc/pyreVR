@@ -1,0 +1,42 @@
+# town.txt -- an arena authored instead of painted.
+#
+#   ./bin/pyre_run.exe town.txt --save level.txt      build the level the game loads
+#   ./bin/pyre_run.exe town.txt --bmp "town_%d.bmp"    build and render the three views below
+#
+# Postfix, like the C call it stands for: arguments first, then the word. "x y z mat set" reads as
+# voxel_set(x,y,z,mat). Grid cells everywhere; the camera takes millimetres and milliradians.
+#
+# Materials: 1 cobble  2 brick  3 grass  4 timber  5 gold  6 slate  7 sandstone  8 water
+
+3 CONSTANT GRASS
+2 CONSTANT BRICK
+4 CONSTANT TIMBER
+6 CONSTANT SLATE
+8 CONSTANT WATER
+
+0 0 31 31 GRASS floor
+
+# Courtyard wall, with a gate cut through the south face.
+4 1 4 27 5 27 BRICK hollow-box
+14 1 26 17 4 27 carve
+
+# Lookout: solid footing, hollow upper storey, and stairs that the 1-block step-up can climb.
+20 1 8 25 2 13 TIMBER box
+20 3 8 25 6 13 SLATE hollow-box
+18 1 10 0 6 TIMBER stairs
+
+# A pool sunk into the courtyard, its rim trimmed in slate.
+6 1 16 13 2 23 carve
+6 0 16 13 0 23 WATER box
+13 0 23 SLATE set
+
+# The last two lines are what make this a test and not just a recipe: the floor is where it
+# belongs, and the whole arena fits inside the renderer's triangle budget.
+0 0 0 get GRASS assert-eq
+count 6000 assert-le
+tris 2000 assert-le
+
+# Three orbit views. Pitch is POSITIVE = looking down, matching the engine.
+-18000 12000 -26000 600 200 camera render
+20000 9000 4000 -1570 150 camera render
+2000 26000 -18000 60 900 camera render
