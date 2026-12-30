@@ -33,4 +33,4 @@ for src, ref in [("scratch/town_0.pcx", "scratch/town_0.bmp"),
 # The other direction: PIL writes a PCX, and pvr_image.h has to read it. This one uses the flat
 # image, because PIL quantises to its own palette and only flat art survives that unchanged.
 Image.open("scratch/a.bmp").convert("P", palette=Image.Palette.WEB).save("scratch/pil.pcx")
-print("now run:  ./bin/pcxtool.exe --compare scratch/pil.pcx scratch/a.bmp")
+print("now run:  ./bin/anim.exe compare scratch/pil.pcx scratch/a.bmp")

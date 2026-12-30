@@ -1,12 +1,12 @@
 # pyreVR LLM Animation & Contact-Sheet Guide
 
-You are authoring keyframe animations in **`anim_clip.txt`** for a 16-bone 3D humanoid mannequin (`pyreVR`). After editing `anim_clip.txt`, render a contact sheet with the headless renderer (`bin/render_sheet.exe`, run from the repo root) and refine iteratively.
+You are authoring keyframe animations in **`anim_clip.txt`** for a 16-bone 3D humanoid mannequin (`pyreVR`). After editing `anim_clip.txt`, render a contact sheet with the headless tool (`bin/anim.exe sheet`, run from the repo root) and refine iteratively.
 
 The renderer has **two modes**, and you should use both, because they answer different questions:
 
 ```sh
-./bin/render_sheet.exe -k                 # KEYS: every authored pose -> walk_sheet.bmp
-./bin/render_sheet.exe -s -n 8            # SAMPLES: the motion it plays
+./bin/anim.exe sheet -k                 # KEYS: every authored pose -> walk_sheet.pcx
+./bin/anim.exe sheet -s -n 8            # SAMPLES: the motion it plays
 ```
 
 No paths are needed when you run from the folder holding `character.txt` and `anim_clip.txt`. To work
@@ -14,10 +14,16 @@ on a project somewhere else, set `PYRE_DATA` instead of passing arguments — it
 *and* the sheet it writes:
 
 ```sh
-PYRE_DATA=../projects/hero_07 ./bin/render_sheet.exe -k   # reads that folder, writes sheet there
+PYRE_DATA=../projects/hero_07 ./bin/anim.exe sheet -k   # reads that folder, writes sheet there
 ```
 
-Passing `character.txt anim_clip.txt out.bmp` positionally still works and overrides the variable.
+Passing `character.txt anim_clip.txt out.pcx` positionally still works and overrides the variable.
+Output is PCX, which is ~80x smaller than the BMP this tool used to write and is what the engine
+stores; name the output `*.bmp` if you want the other one. Two more commands cost nothing and answer
+questions a sheet cannot: `anim poses` prints the keyframes as text, which is the fastest way to see
+what is actually in the file, and `anim frame --time 0.25 --out f.pcx` renders one moment full-size.
+`anim compare a.pcx b.pcx` exits nonzero unless two images decode identically, so a sheet you have
+looked at once can be re-checked after every change.
 
 | Mode | Shows | Trust it for |
 | :--- | :--- | :--- |

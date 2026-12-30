@@ -9,12 +9,11 @@
 # Executables produced by build.sh
 bin/
 
-# Rendered preview output from render_sheet.exe
-*.bmp
-
+# Rendered preview output from anim.exe. PCX is what it writes by default now, BMP on request.
 # Images the probes and --bmp runs leave behind. Version the art or golden frames you want with:
 #   git add -f assets/sky.pcx gold/frame_0.pcx
-scratch/*.pcx
+*.bmp
+*.pcx
 
 # Vendored TinyCC toolchain (untracked ~ grab your own tcc/ to run build.sh)
 tcc/

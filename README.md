@@ -47,8 +47,9 @@ before.
 | **`src/pyre_run.c`** | **Console Script Runner.** Runs a level build script with no window, decides what the frames it produces become, and exits nonzero when an `assert-` fails. The headless front door for the same operations the GUI editors perform. |
 | **`src/pyre_words_world.h`** | **World Word Table.** The voxel/box/stairs/camera words, each a thin wrapper over the same C functions the editor keys call. Registers itself into a `PyreVm` through `ctx`, which is the seam every future domain (meshes, bones, animation) will use. |
 | **`src/pvr_image.h`** | **Stored Images.** Header-only PCX and BMP codecs, so a frame or an authored sprite can live on disk and come back byte-identically. PCX is the storage format (8-bit indexed, RLE, no dependencies); BMP exists only to talk to paint programs. Also `pvr_blit`/`pvr_stretch`, which put images into the background and overlay layers. |
-| **`src/pcxtool.c`** | **Image Pipeline Utility.** Console converter between BMP and PCX in both directions, plus `--info` (dimensions, colour count) and `--compare` (exit nonzero unless two files decode identically), which is what turns a PCX into a golden image. |
-| **`src/render_sheet.c`** | **Headless Animation Contact Sheet.** Console tool (no window) that writes a 24-bit BMP grid from an `anim_clip.txt`, in either **keyframe mode** (one cell per authored pose) or **sample mode** (evenly spaced interpolated frames), for reviewing an animation without opening the editor. |
+| **`src/anim_studio.h`** | **Animation Core.** Everything that turns a `character.txt` and an `anim_clip.txt` into pixels — pose evaluation, easing, the checkered stage, the camera, cell layout and sheet assembly. Shared by the console tool and the windowed viewer, so a frame an AI rendered and a frame a person watched are produced by the same lines. Names no format and opens no file for writing. |
+| **`src/anim.c`** | **Headless Animation & Image Tool.** Console, no window: `sheet` writes a contact-sheet grid in either **keyframe mode** (one cell per authored pose) or **sample mode** (evenly spaced interpolated frames), `frame`/`frames` write one pose or a filmstrip, `poses` dumps the keyframes as text, and `convert`/`info`/`compare` cover the image pipeline, including the exit code that turns a PCX into a golden image. |
+| **`src/anim_view.c`** | **Animation & Image Viewer.** The same core behind a window: play, scrub, turn the turntable, save the frame on screen. Given a `.pcx` or `.bmp` instead of a clip it becomes an image viewer, which is what makes a PCX — the engine's storage format, which Windows cannot open — inspectable by a person. |
 | **`documents/LLM_ANIMATOR_GUIDE.md`** | **Authoring Reference.** The `K\|` line format, the 16-bone hierarchy with sign conventions and anatomical limits, collision-role defaults, and how to read a contact sheet. Written for an AI or human editing `anim_clip.txt` directly. |
 
 ---
@@ -70,23 +71,26 @@ mkdir -p bin
 tcc/tcc.exe -O2 -Isrc src/char_editor.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/char_editor.exe
 tcc/tcc.exe -O2 -Isrc src/fighter_game.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/fighter_game.exe
 tcc/tcc.exe -O2 -Isrc src/voxel_editor.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/voxel_editor.exe
-tcc/tcc.exe -O2 -Isrc src/render_sheet.c src/pvr_engine.c src/mannequin.c -o bin/render_sheet.exe
+tcc/tcc.exe -O2 -Isrc src/anim.c       src/pvr_engine.c src/mannequin.c -o bin/anim.exe
+tcc/tcc.exe -O2 -Isrc src/anim_view.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/anim_view.exe
 tcc/tcc.exe -O2 -Isrc src/pyre_run.c    src/pvr_engine.c src/mannequin.c -o bin/pyre_run.exe
-tcc/tcc.exe -O2 -Isrc src/pcxtool.c                                     -o bin/pcxtool.exe
 
 ./bin/char_editor.exe
 ```
 
 `char_editor`, `fighter_game`, and `voxel_editor` read and write `character.txt` / `anim_clip.txt` /
 `level.txt` from the current working directory (or `PYRE_DATA`), so launch them from the repo root
-unless you have configured that variable. `render_sheet` is a headless console tool — it opens no
-window and writes a BMP instead:
+unless you have configured that variable. `anim` is a headless console tool — it opens no window and
+writes an image instead:
 
 ```sh
-./bin/render_sheet.exe                              # every authored keyframe -> walk_sheet.bmp
-./bin/render_sheet.exe character.txt anim_clip.txt out.bmp
-./bin/render_sheet.exe -s -n 16 character.txt anim_clip.txt out.bmp
-./bin/render_sheet.exe --help
+./bin/anim.exe sheet                            # every authored keyframe -> walk_sheet.pcx
+./bin/anim.exe sheet -s -n 16                   # 16 interpolated frames of what actually plays
+./bin/anim.exe frame --time 0.25                # the single pose the engine shows at t=0.25s
+./bin/anim.exe frames -n 12 --out f_%d.pcx      # a filmstrip
+./bin/anim.exe poses                            # the keyframes as text, no image at all
+./bin/anim.exe sheet character.txt anim_clip.txt out.pcx
+./bin/anim.exe --help
 ```
 
 It has **two modes**, because they answer different questions:
@@ -103,6 +107,22 @@ cell per frame, nothing hidden between the keys. In `--samples` mode it defaults
 Sample times are cell-centred (`(i + 0.5) / N × cycle`), so a looping clip never doubles back onto its first
 pose. Note that a uniform sample grid straddles keyframes symmetrically, so mirrored cells can land on the
 identical pose in a ping-pong clip — that is correct, not a stalled render.
+
+`anim_view` is the same renderer behind a window, for the cases where motion is the question rather than a
+single frame:
+
+```sh
+./bin/anim_view.exe                             # play ./anim_clip.txt on ./character.txt
+./bin/anim_view.exe hero.txt fight.txt          # any pair, named on the command line
+./bin/anim_view.exe sky.pcx                     # display an image instead (PCX or BMP)
+
+Space play/pause  `.` `,` step one frame  `>` `<` step one cell  K keyframes/time  - speed
+A D turn  W S zoom  Up Down height  B save a sheet  P save this frame  Esc quit
+```
+
+Saving writes PCX, or BMP with Shift held. A frame saved here is byte-identical to what
+`anim frame --time` writes for the same moment, because both call the same code — that is the reason the
+viewer and the console tool are one program with two front ends.
 
 ---
 
@@ -285,20 +305,20 @@ background and overlay layers, the 3D pass, a script's pixel array — sees one 
 `w`, `h`, and a `w*h` array of `0x00RRGGBB`.
 
 ```sh
-./bin/pcxtool.exe art.bmp sky.pcx           # author a PCX from a paint program's output
-./bin/pcxtool.exe sky.pcx preview.bmp       # get it back out to look at in any viewer
-./bin/pcxtool.exe --info sky.pcx            # dimensions, indexed or truecolour, colour count
-./bin/pcxtool.exe --compare a.pcx b.pcx     # exit 1 unless the two decode identically
+./bin/anim.exe convert art.bmp sky.pcx      # author a PCX from a paint program's output
+./bin/anim.exe convert sky.pcx preview.bmp  # get it back out to look at in any viewer
+./bin/anim.exe info sky.pcx                 # dimensions, indexed or truecolour, colour count
+./bin/anim.exe compare a.pcx b.pcx          # exit 1 unless the two decode identically
 ```
 
-`--compare` is the reason this is more than a converter. PCX output is deterministic — the palette
+`compare` is the reason this is more than a converter. PCX output is deterministic — the palette
 is built in first-seen pixel order, so the same pixels always produce the same bytes — which means
 a rendered frame can be committed as a **golden image** and checked in CI:
 
 ```sh
 ./bin/pyre_run.exe town.txt --bmp gold/frame_%d.pcx    # once, then committed
 ./bin/pyre_run.exe town.txt --bmp out/frame_%d.pcx     # every change afterwards
-./bin/pcxtool.exe --compare gold/frame_0.pcx out/frame_0.pcx
+./bin/anim.exe compare gold/frame_0.pcx out/frame_0.pcx
 ```
 
 A source with more than 256 colours — a photograph, a render with real lighting — cannot be stored
@@ -377,7 +397,7 @@ frame is active, followed by 16 pipe-separated `(pitch, yaw, roll)` euler triple
 
 `char_editor` edits in either an **8-slot** or **16-slot** track (`R` toggles). Storage is always 16, so a 16-key
 clip loads whole in 16-slot mode; loading it in 8-slot mode keeps the first 8 and says so. `fighter_game` and
-`render_sheet` always read the full 16.
+`anim` always read the full 16.
 
 ### `level.txt`
 

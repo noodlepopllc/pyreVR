@@ -15,7 +15,7 @@
  * -- index 0 by convention, which the blit helpers take as an argument.
  *
  * BMP exists here for the art pipeline, not for storage: BMP is what every paint program can write,
- * so `pcxtool` reads a BMP an artist made and writes the PCX the engine loads. Both directions.
+ * so `anim convert` reads a BMP an artist made and writes the PCX the engine loads. Both directions.
  */
 
 #include <stdio.h>

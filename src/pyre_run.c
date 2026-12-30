@@ -45,7 +45,7 @@ static void usage(const char *argv0) {
         "--bmp writes the frames a script renders; --hash reads the same frames and writes\n"
         "nothing, which is how you check a render without an image format in the loop. The\n"
         "format comes from the output name, so naming it .pcx stores frames as engine art and\n"
-        "lets pcxtool --compare diff them against a golden set.\n",
+        "lets `anim compare` diff them against a golden set.\n",
         argv0, argv0, argv0);
 }
 
@@ -74,7 +74,7 @@ static int sink_frame(const uint32_t *pixels, int w, int h, int index, void *use
     else snprintf(path, sizeof(path), "%s", s->fmt);
 
     /* pvr_image_save picks BMP or PCX from the name, so a script's frames can be stored in the
-       same format the engine loads art from and then diffed with `pcxtool --compare`. */
+       same format the engine loads art from and then diffed with `anim compare`. */
     if (!pvr_image_save(path, pixels, w, h)) {
         fprintf(stderr, "  %s: %s\n", path, pvr_image_error);
         return 0;
