@@ -261,7 +261,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&prev_time);
 
-    PvrCamera cam = { 0.0f, 1.38f, -3.75f, 0.0f, -0.08f };
+    /* Aimed at the mannequin's mid-height (0.9) rather than slightly above it: pitch is positive
+       DOWN here, so -0.08 pushed the figure into the bottom third of every cell. */
+    PvrCamera cam = { 0.0f, 1.38f, -3.75f, 0.0f, (float)atan2(1.38f - 0.9f, 3.75f) };
     pvr_set_sun((Vec3){ 0.48f, 0.80f, -0.36f }, 0.34f);
     pvr_set_clear_color(0x00151C28);
     pvr_set_shadow_plane(1, 0.0f, 0x001B2330);

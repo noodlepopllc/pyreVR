@@ -402,7 +402,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     if (!loaded_lvl) build_fallback_arena(&arena);
 
     float floor_y = arena.block_size; /* Top of y=0 floor layer */
-    PvrCamera cam = { 0.0f, floor_y + 2.35f, -5.6f, 0.0f, -0.18f };
+    /* Aimed at fighter mid-height. Pitch is positive DOWN, so the old -0.18 looked 25 degrees up
+       and left the fighters' feet below the window with half the frame showing sky. */
+    PvrCamera cam = { 0.0f, floor_y + 2.35f, -5.6f, 0.0f,
+                      (float)atan2(2.35f - 0.9f, 5.6f) };
     pvr_set_sun((Vec3){ 0.48f, 0.80f, -0.36f }, 0.34f);
     pvr_set_clear_color(0x00141A26);
     pvr_set_shadow_plane(1, floor_y + 0.005f, 0x001B2330);

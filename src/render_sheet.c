@@ -163,7 +163,9 @@ int main(int argc, char **argv) {
        read as empty stage instead of a black hole in the grid. */
     for (int i = 0; i < sheet_w * sheet_h; i++) sheet[i] = 0x00151C28;
 
-    PvrCamera cam = { 0.0f, 1.35f, -3.4f, 0.0f, -0.08f };
+    /* Centred on the figure's mid-height; see the note in char_editor.c about pitch being
+       positive downward. A sheet of keyframes is useless if every cell frames the boots. */
+    PvrCamera cam = { 0.0f, 1.35f, -3.4f, 0.0f, (float)atan2(1.35f - 0.9f, 3.4f) };
     pvr_set_camera(&cam);
     pvr_set_sun((Vec3){ 0.48f, 0.80f, -0.36f }, 0.34f);
     pvr_set_clear_color(0x00151C28);

@@ -241,13 +241,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         prev_sp=cur_sp; prev_del=cur_del; prev_c=cur_c; prev_v=cur_v; prev_o=cur_o;
         prev_1=cur_1; prev_2=cur_2; prev_3=cur_3;
 
-        /* Position Orbit Camera */
+        /* Position Orbit Camera. Pitch is positive DOWNWARD here (world_to_view applies
+           y' = dy*cos + z*sin(-pitch)), and the camera sits above the pivot, so looking down at
+           it needs a POSITIVE angle. The negation that used to be here made the camera orbit the
+           pivot while pointing 2x the pitch angle away from it - the level slid to the bottom of
+           the frame and then off it whenever Q/E raised the camera. */
         PvrCamera cam = {
             -(float)sin(cam_yaw) * cam_dist,
             cam_height,
             -(float)cos(cam_yaw) * cam_dist,
             cam_yaw,
-            -(float)atan2(cam_height - 1.5f, cam_dist)
+            (float)atan2(cam_height - 1.5f, cam_dist)
         };
         pvr_set_camera(&cam);
 

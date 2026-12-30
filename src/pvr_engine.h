@@ -20,6 +20,9 @@ typedef struct { float x, y, z; } Vec3;
 
 typedef struct {
     float x, y, z;
+    /* yaw 0 looks along +Z and turns toward +X; pitch is POSITIVE = LOOK DOWN (both verified
+       against the rasteriser, not just from the rotation maths). Anything aiming at a subject
+       below the camera therefore wants a positive pitch. */
     float yaw, pitch;
     float cy, sy, cp, sp;
 } PvrCamera;
