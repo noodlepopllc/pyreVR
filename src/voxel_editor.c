@@ -152,12 +152,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     int cx = 15, cy = 1, cz = 15;
     uint8_t cur_mat = 2;
     int show_dummy = 1;
+    int mark_set = 0, mark_x = 15, mark_y = 1, mark_z = 15;
     float cam_yaw = 0.65f, cam_dist = 13.5f, cam_height = 8.5f;
     int banner_timer = 0;
     const char *banner_msg = "";
 
     int prev_w=0, prev_s=0, prev_a=0, prev_d=0, prev_q=0, prev_e=0;
     int prev_sp=0, prev_del=0, prev_c=0, prev_v=0, prev_o=0, prev_1=0, prev_2=0, prev_3=0;
+    int prev_g=0, prev_f=0, prev_h=0;
     int frame = 0;
     const double TARGET_FRAME_SEC = PVR_FRAME_SEC;
     MSG msg;
@@ -201,6 +203,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         int cur_1   = (GetAsyncKeyState('1')        & 0x8000) != 0;
         int cur_2   = (GetAsyncKeyState('2')        & 0x8000) != 0;
         int cur_3   = (GetAsyncKeyState('3')        & 0x8000) != 0;
+        int cur_g   = (GetAsyncKeyState('G')        & 0x8000) != 0;
+        int cur_f   = (GetAsyncKeyState('F')        & 0x8000) != 0;
+        int cur_h   = (GetAsyncKeyState('H')        & 0x8000) != 0;
 
         if (cur_w && !prev_w && cz + 1 < VX_Z) cz++;
         if (cur_s && !prev_s && cz - 1 >= 0)   cz--;
@@ -222,6 +227,41 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
             banner_msg = "Cleared to Flat Arena Floor"; banner_timer = 40;
         }
 
+        /* Box fill: mark one corner with G, walk to the opposite corner, then F fills the span,
+           Shift+F carves it out, H raises only the shell. The pending span is outlined live, so
+           you can see the volume before committing it. All three write the same grid the mesher
+           and the fighter's collision already read, so nothing else has to learn about this. */
+        if (cur_g && !prev_g) {
+            if (shift) {
+                mark_set = 0;
+                banner_msg = "Box corner cleared";
+            } else {
+                mark_set = 1; mark_x = cx; mark_y = cy; mark_z = cz;
+                sprintf(path_msg, "Corner A set at (%d, %d, %d)", mark_x, mark_y, mark_z);
+                banner_msg = path_msg;
+            }
+            banner_timer = 40;
+        }
+
+        if ((cur_f && !prev_f) || (cur_h && !prev_h)) {
+            int hollow = (cur_h && !prev_h);
+            if (!mark_set) {
+                banner_msg = "Set corner A with G first";
+            } else {
+                uint8_t mat = (shift && !hollow) ? 0 : cur_mat;
+                int dx = cx - mark_x; if (dx < 0) dx = -dx;
+                int dy = cy - mark_y; if (dy < 0) dy = -dy;
+                int dz = cz - mark_z; if (dz < 0) dz = -dz;
+
+                int written = voxel_fill_box(&world, mark_x, mark_y, mark_z, cx, cy, cz, mat, hollow);
+                sprintf(path_msg, "%s %dx%dx%d: %d cells -> %s",
+                        hollow ? "Hollow box" : (mat ? "Filled box" : "Carved box"),
+                        dx + 1, dy + 1, dz + 1, written, MAT_NAMES[mat]);
+                banner_msg = path_msg;
+            }
+            banner_timer = 45;
+        }
+
         if (cur_o && !prev_o) {
             if (shift) {
                 if (load_voxel_level_txt(level_path, &world)) {
@@ -240,6 +280,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         prev_w=cur_w; prev_s=cur_s; prev_a=cur_a; prev_d=cur_d; prev_q=cur_q; prev_e=cur_e;
         prev_sp=cur_sp; prev_del=cur_del; prev_c=cur_c; prev_v=cur_v; prev_o=cur_o;
         prev_1=cur_1; prev_2=cur_2; prev_3=cur_3;
+        prev_g=cur_g; prev_f=cur_f; prev_h=cur_h;
 
         /* Position Orbit Camera. Pitch is positive DOWNWARD here (world_to_view applies
            y' = dy*cos + z*sin(-pitch)), and the camera sits above the pivot, so looking down at
@@ -258,6 +299,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         pvr_begin_frame();
         voxel_world_draw(&world);
         draw_cursor_box(&world, cx, cy, cz, world.palette[cur_mat]);
+        if (mark_set) voxel_draw_box_outline(&world, mark_x, mark_y, mark_z, cx, cy, cz, 0x00F0D060);
 
         if (show_dummy) {
             Vec3 cw = voxel_grid_to_world(&world, cx, cy, cz);
@@ -282,10 +324,24 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         const char *c1 = "[WASD/QE] Move Cursor   [Space] Place Block   [X / Backspace] Erase   [V] Scale Dummy   [1/2/3] Presets   [O / Shift+O] Save/Load level.txt";
         TextOutA(mem_dc, 18, 38, c1, (int)strlen(c1));
 
+        /* Box fill spans two corners so a wall, tower or room takes two keystrokes instead of
+           hundreds of single blocks. Shown separately because it is the two-step workflow. */
+        if (mark_set) {
+            int dx = cx - mark_x; if (dx < 0) dx = -dx;
+            int dy = cy - mark_y; if (dy < 0) dy = -dy;
+            int dz = cz - mark_z; if (dz < 0) dz = -dz;
+            sprintf(hud, "BOX %d x %d x %d from (%d, %d, %d)   [F] Fill   [Shift+F] Carve   [H] Hollow   [G] Move Corner   [Shift+G] Clear",
+                    dx + 1, dy + 1, dz + 1, mark_x, mark_y, mark_z);
+        } else {
+            sprintf(hud, "[G] Set Box Corner   then walk to the opposite corner and press [F] to fill, [Shift+F] to carve, [H] for a hollow shell");
+        }
+        SetTextColor(mem_dc, mark_set ? RGB(245, 205, 96) : RGB(165, 195, 230));
+        TextOutA(mem_dc, 18, 58, hud, (int)strlen(hud));
+
         if (banner_timer > 0) {
             banner_timer--;
             SetTextColor(mem_dc, RGB(110, 245, 150));
-            TextOutA(mem_dc, 18, 64, banner_msg, (int)strlen(banner_msg));
+            TextOutA(mem_dc, 18, 84, banner_msg, (int)strlen(banner_msg));
         }
 
         BitBlt(hdc, 0, 0, PVR_WIDTH, PVR_HEIGHT, mem_dc, 0, 0, SRCCOPY);

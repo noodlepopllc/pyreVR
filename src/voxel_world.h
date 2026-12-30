@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <string.h>
+#include <math.h>
 #include "pvr_engine.h"
 
 #define VX_X 32
@@ -43,6 +44,45 @@ static uint8_t voxel_get(const VoxelWorld *vw, int x, int y, int z) {
 static void voxel_set(VoxelWorld *vw, int x, int y, int z, uint8_t mat) {
     if (!voxel_in_bounds(x, y, z)) return;
     vw->cells[x][y][z] = (mat < VX_PALETTE_COUNT) ? mat : 1;
+}
+
+/* Fill the axis-aligned box spanned by two opposite corners. Corners may be given in any
+   order and are clipped to the grid, so a box that hangs off an edge fills what fits.
+   hollow=1 writes only the shell, which is how you raise a building shell or a room whose
+   interior is already air. mat=0 carves, so the same call empties a space in one shot.
+   Returns the number of cells whose material actually changed (0 = box was already like this).
+   This is the primitive behind the editor's box-fill tool; because it writes the same grid
+   the mesher and the physics read, filled boxes need no new collision or render code. */
+static int voxel_fill_box(VoxelWorld *vw, int ax, int ay, int az,
+                          int bx, int by, int bz, uint8_t mat, int hollow) {
+    if (ax > bx) { int t = ax; ax = bx; bx = t; }
+    if (ay > by) { int t = ay; ay = by; by = t; }
+    if (az > bz) { int t = az; az = bz; bz = t; }
+
+    if (ax < 0) ax = 0;
+    if (az < 0) az = 0;
+    if (ay < 0) ay = 0;
+    if (bx > VX_X - 1) bx = VX_X - 1;
+    if (by > VX_Y - 1) by = VX_Y - 1;
+    if (bz > VX_Z - 1) bz = VX_Z - 1;
+    if (ax > bx || ay > by || az > bz) return 0;
+
+    int changed = 0;
+    for (int y = ay; y <= by; y++) {
+        for (int z = az; z <= bz; z++) {
+            for (int x = ax; x <= bx; x++) {
+                if (hollow) {
+                    int shell = (x == ax || x == bx || y == ay || y == by || z == az || z == bz);
+                    if (!shell) continue;
+                }
+                if (voxel_get(vw, x, y, z) != mat) {
+                    voxel_set(vw, x, y, z, mat);
+                    changed++;
+                }
+            }
+        }
+    }
+    return changed;
 }
 
 static Vec3 voxel_grid_to_world(const VoxelWorld *vw, int gx, int gy, int gz) {
@@ -122,6 +162,72 @@ static void voxel_greedy_slice(const VoxelWorld *vw, uint8_t mask[32][32],
 }
 
 /* Render entire voxel world using neighbor culling + 6-axis greedy quad merging */
+/* Winding matters here: pvr_submit_tri derives one normal from the vertex order and clamps
+   ndotl at zero, so a flipped quad renders at ambient only. Quads are ordered to face away
+   from the box centre so the whole outline lights consistently. */
+static void voxel_emit_quad_out(Vec3 p0, Vec3 p1, Vec3 p2, Vec3 p3, uint32_t col, Vec3 centre) {
+    Vec3 u = { p1.x - p0.x, p1.y - p0.y, p1.z - p0.z };
+    Vec3 v = { p2.x - p0.x, p2.y - p0.y, p2.z - p0.z };
+    Vec3 n = { u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x };
+    Vec3 m = { (p0.x + p1.x + p2.x + p3.x) * 0.25f - centre.x,
+               (p0.y + p1.y + p2.y + p3.y) * 0.25f - centre.y,
+               (p0.z + p1.z + p2.z + p3.z) * 0.25f - centre.z };
+
+    if (n.x * m.x + n.y * m.y + n.z * m.z < 0.0f) voxel_emit_quad(p0, p3, p2, p1, col, 0);
+    else                                          voxel_emit_quad(p0, p1, p2, p3, col, 0);
+}
+
+/* A wireframe edge as a crossed pair of thin quads. A single flat quad disappears the moment
+   you orbit it edge-on, which defeats the point of an outline meant to be readable while you
+   walk the cursor to the far corner. */
+static void voxel_draw_edge(Vec3 a, Vec3 b, uint32_t col, Vec3 centre) {
+    const float e = 0.055f;
+    Vec3 d = { b.x - a.x, b.y - a.y, b.z - a.z };
+    float len = (float)sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len < 1e-6f) return;
+
+    Vec3 dh = { d.x / len, d.y / len, d.z / len };
+    float adx = dh.x < 0 ? -dh.x : dh.x, ady = dh.y < 0 ? -dh.y : dh.y, adz = dh.z < 0 ? -dh.z : dh.z;
+
+    /* Seed the first perpendicular with the world axis least aligned to the edge. */
+    Vec3 seed = (adx <= ady && adx <= adz) ? (Vec3){1, 0, 0} :
+                (ady <= adz)               ? (Vec3){0, 1, 0} : (Vec3){0, 0, 1};
+    float dt = seed.x * dh.x + seed.y * dh.y + seed.z * dh.z;
+    Vec3 p = { seed.x - dh.x * dt, seed.y - dh.y * dt, seed.z - dh.z * dt };
+    float pl = (float)sqrt(p.x * p.x + p.y * p.y + p.z * p.z);
+    if (pl < 1e-6f) return;
+    p.x /= pl; p.y /= pl; p.z /= pl;
+
+    Vec3 q = { dh.y * p.z - dh.z * p.y, dh.z * p.x - dh.x * p.z, dh.x * p.y - dh.y * p.x };
+
+    voxel_emit_quad_out((Vec3){a.x + p.x*e, a.y + p.y*e, a.z + p.z*e}, (Vec3){b.x + p.x*e, b.y + p.y*e, b.z + p.z*e},
+                        (Vec3){b.x - p.x*e, b.y - p.y*e, b.z - p.z*e}, (Vec3){a.x - p.x*e, a.y - p.y*e, a.z - p.z*e}, col, centre);
+    voxel_emit_quad_out((Vec3){a.x + q.x*e, a.y + q.y*e, a.z + q.z*e}, (Vec3){b.x + q.x*e, b.y + q.y*e, b.z + q.z*e},
+                        (Vec3){b.x - q.x*e, b.y - q.y*e, b.z - q.z*e}, (Vec3){a.x - q.x*e, a.y - q.y*e, a.z - q.z*e}, col, centre);
+}
+
+/* Outlines the grid box spanned by two opposite corners, given in any order. Lives here rather
+   than in the editor so any tool - or a headless test - can draw the same selection box. */
+static void voxel_draw_box_outline(const VoxelWorld *vw, int ax, int ay, int az,
+                                   int bx, int by, int bz, uint32_t col) {
+    int x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax;
+    int y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+    int z0 = az < bz ? az : bz, z1 = az < bz ? bz : az;
+
+    float s   = vw->block_size;
+    Vec3 lo   = voxel_grid_to_world(vw, x0, y0, z0);
+    Vec3 hi   = { lo.x + (float)(x1 - x0 + 1) * s,
+                  lo.y + (float)(y1 - y0 + 1) * s,
+                  lo.z + (float)(z1 - z0 + 1) * s };
+    Vec3 c    = { (lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f };
+    Vec3 p[8] = { {lo.x,lo.y,lo.z}, {hi.x,lo.y,lo.z}, {hi.x,lo.y,hi.z}, {lo.x,lo.y,hi.z},
+                  {lo.x,hi.y,lo.z}, {hi.x,hi.y,lo.z}, {hi.x,hi.y,hi.z}, {lo.x,hi.y,hi.z} };
+
+    const int edges[12][2] = { {0,1},{1,2},{2,3},{3,0}, {4,5},{5,6},{6,7},{7,4},
+                               {0,4},{1,5},{2,6},{3,7} };
+    for (int i = 0; i < 12; i++) voxel_draw_edge(p[edges[i][0]], p[edges[i][1]], col, c);
+}
+
 static void voxel_world_draw(const VoxelWorld *vw) {
     uint8_t mask[32][32];
 
