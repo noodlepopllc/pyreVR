@@ -32,6 +32,39 @@ void      pvr_set_sun(Vec3 dir, float ambient);
 void      pvr_set_clear_color(uint32_t rgb);
 void      pvr_set_shadow_plane(int enabled, float plane_y, uint32_t shadow_rgb);
 
+/* A frame has three layers, composited in this order:
+
+     1. BACKGROUND  pvr_get_background()  -- draw into it BEFORE pvr_render_frame(). Skybox, sky
+        gradients, distant trees, parallax flats. This is not blended over the 3D: on a tile
+        renderer there is no separate clear pass, so the background buffer IS the source that
+        shows wherever no triangle lands. Drawing here therefore costs a copy, not a blend, and it
+        correctly peeks through the gaps between geometry rather than only behind a full-screen
+        clear. pvr_set_clear_color just fills this buffer, so a solid-colour sky needs no code.
+
+     2. 3D          pvr_submit_tri / pvr_render_frame, unchanged.
+
+     3. OVERLAY     pvr_get_overlay()     -- draw into it AFTER pvr_render_frame(), then call
+        pvr_composite_overlay() to merge it on top. Health bars, gauges, text, cursors. It carries
+        alpha in the top byte (0x00 = the 3D shows through, 0xFF = fully opaque UI), so an
+        untouched pixel costs nothing and a semi-transparent panel is one colour. pvr_begin_frame
+        clears it to transparent so last frame's UI never ghosts into this one.
+
+   The overlay is deliberately a separate buffer and a separate call rather than drawn straight
+   into the framebuffer: it lets UI be written once and re-blended, and keeps the pixel format the
+   3D pass promises (0x00RRGGBB) separate from the UI format (0xAARRGGBB). */
+uint32_t *pvr_get_background(void);
+uint32_t *pvr_get_overlay(void);
+void      pvr_composite_overlay(void);
+
+/* 2D fills that work on any of the three buffers. A colour is 0xAARRGGBB; pvr_fill_rect writes the
+   value verbatim (so it also seeds a background), while the UI helpers below blend using the alpha
+   byte only when compositing. pvr_draw_gauge paints a bar whose width is `frac` of the frame -- a
+   health/charge meter in one call. pvr_draw_frame_rect is a 1px border for panels. */
+void      pvr_fill_rect(uint32_t *buf, int x, int y, int w, int h, uint32_t argb);
+void      pvr_draw_frame_rect(uint32_t *buf, int x, int y, int w, int h, uint32_t argb);
+void      pvr_draw_gauge(uint32_t *buf, int x, int y, int w, int h, float frac,
+                         uint32_t bg_argb, uint32_t fg_argb);
+
 void      pvr_begin_frame(void);
 void      pvr_submit_tri(Vec3 w0, Vec3 w1, Vec3 w2, uint32_t base_rgb, int cast_shadow);
 void      pvr_render_frame(void);

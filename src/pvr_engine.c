@@ -27,6 +27,8 @@ typedef struct {
 } Triangle;
 
 static uint32_t g_framebuffer[PVR_WIDTH * PVR_HEIGHT];
+static uint32_t g_background[PVR_WIDTH * PVR_HEIGHT]; /* shows through wherever no triangle lands */
+static uint32_t g_overlay[PVR_WIDTH * PVR_HEIGHT];     /* 0xAARRGGBB, alpha-blended after the 3D */
 static Triangle g_tri_pool[MAX_TRIS];
 static int      g_tri_count = 0;
 
@@ -40,6 +42,16 @@ static uint32_t  g_clear_color  = 0x00141A26;
 static int       g_shadow_on    = 1;
 static float     g_shadow_y     = 0.0f;
 static uint32_t  g_shadow_color = 0x001B2330;
+
+/* The two layer buffers are zero-initialised, but the framebuffer's default clear is a dark navy,
+   not black. Seeded on first use so an app that never calls pvr_set_clear_color still clears to
+   that navy exactly as before, rather than to black. */
+static int g_background_seeded = 0;
+static void ensure_background(void) {
+    if (g_background_seeded) return;
+    for (int i = 0; i < PVR_WIDTH * PVR_HEIGHT; i++) g_background[i] = g_clear_color;
+    g_background_seeded = 1;
+}
 
 void pvr_set_camera(const PvrCamera *cam) {
     g_cam = *cam;
@@ -57,7 +69,13 @@ void pvr_set_sun(Vec3 dir, float ambient) {
     g_ambient = ambient;
 }
 
-void pvr_set_clear_color(uint32_t rgb) { g_clear_color = rgb; }
+void pvr_set_clear_color(uint32_t rgb) {
+    g_clear_color = rgb;
+    /* A solid clear IS a background fill, so the two are kept in sync and an app that only ever
+       wanted a flat sky needs no background code at all. */
+    for (int i = 0; i < PVR_WIDTH * PVR_HEIGHT; i++) g_background[i] = rgb;
+    g_background_seeded = 1;
+}
 
 void pvr_set_shadow_plane(int enabled, float plane_y, uint32_t shadow_rgb) {
     g_shadow_on    = enabled;
@@ -65,9 +83,16 @@ void pvr_set_shadow_plane(int enabled, float plane_y, uint32_t shadow_rgb) {
     g_shadow_color = shadow_rgb;
 }
 
-void pvr_begin_frame(void)        { g_tri_count = 0; }
+void pvr_begin_frame(void) {
+    g_tri_count = 0;
+    /* Start every frame with a transparent overlay so UI drawn last frame never ghosts into this
+       one. A zero pixel has alpha 0, which compositing skips entirely. */
+    memset(g_overlay, 0, sizeof(g_overlay));
+}
 uint32_t *pvr_get_framebuffer(void) { return g_framebuffer; }
-int pvr_get_tri_count(void)       { return g_tri_count; }
+uint32_t *pvr_get_background(void)  { ensure_background(); return g_background; }
+uint32_t *pvr_get_overlay(void)     { return g_overlay; }
+int pvr_get_tri_count(void)         { return g_tri_count; }
 
 static float top_left_bias(float x0, float y0, float x1, float y1) {
     float dx = x1 - x0, dy = y1 - y0;
@@ -240,6 +265,7 @@ void pvr_render_frame(void) {
     uint16_t tag_buf[TILE_SIZE * TILE_SIZE];
     int tx, ty;
 
+    ensure_background();
     bin_triangles();
 
     for (ty = 0; ty < TILES_Y; ty++) {
@@ -255,10 +281,12 @@ void pvr_render_frame(void) {
             int i, py, px;
 
             if (bin_len == 0) {
-                for (py = 0; py < max_py; py++) {
-                    uint32_t *dst = &g_framebuffer[(base_y + py) * PVR_WIDTH + base_x];
-                    for (px = 0; px < max_px; px++) dst[px] = g_clear_color;
-                }
+                /* Nothing here: the background shows straight through. This is a plain row copy, not
+                   a blend -- the whole reason the background is a layer and not a quad. */
+                for (py = 0; py < max_py; py++)
+                    memcpy(&g_framebuffer[(base_y + py) * PVR_WIDTH + base_x],
+                           &g_background[(base_y + py) * PVR_WIDTH + base_x],
+                           (size_t)max_px * sizeof(uint32_t));
                 continue;
             }
 
@@ -303,12 +331,68 @@ void pvr_render_frame(void) {
 
             for (py = 0; py < max_py; py++) {
                 uint32_t *dst = &g_framebuffer[(base_y + py) * PVR_WIDTH + base_x];
+                uint32_t *bgr = &g_background[(base_y + py) * PVR_WIDTH + base_x];
                 uint16_t *tags = &tag_buf[py * TILE_SIZE];
                 for (px = 0; px < max_px; px++) {
                     uint16_t tag = tags[px];
-                    dst[px] = (tag == 0xFFFF) ? g_clear_color : g_tri_pool[tag].color;
+                    dst[px] = (tag == 0xFFFF) ? bgr[px] : g_tri_pool[tag].color;
                 }
             }
         }
     }
+}
+
+/* ---- layer compositing and 2D fills ---- */
+
+/* Alpha merge of the UI layer onto the finished 3D. Alpha 0 (the memset state) is skipped, so a
+   screen with one small health bar costs a compare per pixel and nothing else. */
+void pvr_composite_overlay(void) {
+    for (int i = 0; i < PVR_WIDTH * PVR_HEIGHT; i++) {
+        uint32_t o = g_overlay[i];
+        unsigned a = o >> 24;
+        if (!a) continue;
+
+        uint32_t d = g_framebuffer[i];
+        if (a == 255) { g_framebuffer[i] = o & 0x00FFFFFF; continue; }
+
+        unsigned inv = 255 - a;
+        unsigned r = ((o >> 16 & 255) * a + (d >> 16 & 255) * inv) / 255;
+        unsigned g = ((o >>  8 & 255) * a + (d >>  8 & 255) * inv) / 255;
+        unsigned b = ((o        & 255) * a + (d        & 255) * inv) / 255;
+        g_framebuffer[i] = (r << 16) | (g << 8) | b;
+    }
+}
+
+static void clamp_rect(int *x, int *y, int *w, int *h) {
+    if (*x < 0) { *w += *x; *x = 0; }
+    if (*y < 0) { *h += *y; *y = 0; }
+    if (*x + *w > PVR_WIDTH)  *w = PVR_WIDTH  - *x;
+    if (*y + *h > PVR_HEIGHT) *h = PVR_HEIGHT - *y;
+    if (*w < 0) *w = 0;
+    if (*h < 0) *h = 0;
+}
+
+void pvr_fill_rect(uint32_t *buf, int x, int y, int w, int h, uint32_t argb) {
+    clamp_rect(&x, &y, &w, &h);
+    for (int row = 0; row < h; row++) {
+        uint32_t *dst = buf + (size_t)(y + row) * PVR_WIDTH + x;
+        for (int col = 0; col < w; col++) dst[col] = argb;
+    }
+}
+
+void pvr_draw_frame_rect(uint32_t *buf, int x, int y, int w, int h, uint32_t argb) {
+    if (w <= 0 || h <= 0) return;
+    pvr_fill_rect(buf, x, y, w, 1, argb);
+    pvr_fill_rect(buf, x, y + h - 1, w, 1, argb);
+    pvr_fill_rect(buf, x, y, 1, h, argb);
+    pvr_fill_rect(buf, x + w - 1, y, 1, h, argb);
+}
+
+void pvr_draw_gauge(uint32_t *buf, int x, int y, int w, int h, float frac,
+                    uint32_t bg_argb, uint32_t fg_argb) {
+    if (frac < 0.0f) frac = 0.0f;
+    if (frac > 1.0f) frac = 1.0f;
+    pvr_fill_rect(buf, x, y, w, h, bg_argb);
+    int fill = (int)(frac * (float)w + 0.5f);
+    if (fill > 0) pvr_fill_rect(buf, x, y, fill, h, fg_argb);
 }
