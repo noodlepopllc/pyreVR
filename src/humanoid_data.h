@@ -34,16 +34,8 @@ static const char *HUMANOID_BONE_NAMES[16] = {
 
 #define HUMANOID_PALETTE_COUNT 10
 static const uint32_t HUMANOID_PALETTE[HUMANOID_PALETTE_COUNT] = {
-    0x008A929A, /* Classic Base Mannequin Grey */
-    0x00F0F4FF, /* Crisp White */
-    0x002B58DE, /* Model-1 Blue */
-    0x00D83030, /* Crimson Red */
-    0x00F2C14E, /* Gold Trim */
-    0x002A323D, /* Dark Charcoal */
-    0x002E9E6B, /* Emerald */
-    0x00F2B888, /* Light Skin */
-    0x00C68652, /* Tan Skin */
-    0x006E4730  /* Deep Brown */
+    0x008A929A, 0x00F0F4FF, 0x002B58DE, 0x00D83030, 0x00F2C14E,
+    0x002A323D, 0x002E9E6B, 0x00F2B888, 0x00C68652, 0x006E4730
 };
 
 typedef struct {
@@ -100,9 +92,32 @@ static const KeyframePose POSE_BLOCK = {
     }
 };
 
+static void humanoid_apply_anatomical_limits(Mannequin *m) {
+    mannequin_set_bone_limits(m, B_PELVIS, (Vec3){-0.45f,-0.80f,-0.45f}, (Vec3){ 0.45f, 0.80f, 0.45f},  7.0f);
+    mannequin_set_bone_limits(m, B_TORSO,  (Vec3){-0.45f,-0.85f,-0.45f}, (Vec3){ 0.75f, 0.85f, 0.45f},  9.0f);
+    mannequin_set_bone_limits(m, B_HEAD,   (Vec3){-0.65f,-1.15f,-0.55f}, (Vec3){ 0.65f, 1.15f, 0.55f}, 14.0f);
+
+    mannequin_set_bone_limits(m, B_L_SH,   (Vec3){-2.60f,-1.10f,-1.40f}, (Vec3){ 1.10f, 1.20f, 0.35f}, 16.0f);
+    mannequin_set_bone_limits(m, B_L_EL,   (Vec3){-2.45f,-0.05f,-0.05f}, (Vec3){ 0.00f, 0.05f, 0.05f}, 22.0f);
+    mannequin_set_bone_limits(m, B_L_HAND, (Vec3){-0.80f,-0.50f,-0.40f}, (Vec3){ 0.80f, 0.50f, 0.40f}, 25.0f);
+
+    mannequin_set_bone_limits(m, B_R_SH,   (Vec3){-2.60f,-1.20f,-0.35f}, (Vec3){ 1.10f, 1.10f, 1.40f}, 16.0f);
+    mannequin_set_bone_limits(m, B_R_EL,   (Vec3){-2.45f,-0.05f,-0.05f}, (Vec3){ 0.00f, 0.05f, 0.05f}, 22.0f);
+    mannequin_set_bone_limits(m, B_R_HAND, (Vec3){-0.80f,-0.50f,-0.40f}, (Vec3){ 0.80f, 0.50f, 0.40f}, 25.0f);
+
+    mannequin_set_bone_limits(m, B_L_HIP,  (Vec3){-2.10f,-0.65f,-0.85f}, (Vec3){ 0.85f, 0.65f, 0.30f}, 14.0f);
+    mannequin_set_bone_limits(m, B_L_KNEE, (Vec3){ 0.00f,-0.05f,-0.05f}, (Vec3){ 2.40f, 0.05f, 0.05f}, 20.0f);
+    mannequin_set_bone_limits(m, B_L_FOOT, (Vec3){-0.75f,-0.35f,-0.30f}, (Vec3){ 0.85f, 0.35f, 0.30f}, 22.0f);
+
+    mannequin_set_bone_limits(m, B_R_HIP,  (Vec3){-2.10f,-0.65f,-0.30f}, (Vec3){ 0.85f, 0.65f, 0.85f}, 14.0f);
+    mannequin_set_bone_limits(m, B_R_KNEE, (Vec3){ 0.00f,-0.05f,-0.05f}, (Vec3){ 2.40f, 0.05f, 0.05f}, 20.0f);
+    mannequin_set_bone_limits(m, B_R_FOOT, (Vec3){-0.75f,-0.35f,-0.30f}, (Vec3){ 0.85f, 0.35f, 0.30f}, 22.0f);
+
+    mannequin_set_bone_limits(m, B_WEAPON, (Vec3){-3.14f,-3.14f,-3.14f}, (Vec3){ 3.14f, 3.14f, 3.14f}, 28.0f);
+}
+
 static void hd_hex_ring(Mannequin *m, int out[6], float y, float w_side, float w_front,
                         float z_front, float z_back, int b0, float w0, int b1, float w1) {
-    /* Counter-clockwise around +Y: FrontR(+X) -> FrontL(-X) -> SideL(-X) -> BackL(-X) -> BackR(+X) -> SideR(+X) */
     out[0] = mannequin_add_vert(m, (Vec3){ w_front, y, z_front}, b0, w0, b1, w1);
     out[1] = mannequin_add_vert(m, (Vec3){-w_front, y, z_front}, b0, w0, b1, w1);
     out[2] = mannequin_add_vert(m, (Vec3){-w_side,  y, (z_front + z_back) * 0.45f}, b0, w0, b1, w1);
@@ -110,7 +125,6 @@ static void hd_hex_ring(Mannequin *m, int out[6], float y, float w_side, float w
     out[4] = mannequin_add_vert(m, (Vec3){ w_front * 0.85f, y, z_back}, b0, w0, b1, w1);
     out[5] = mannequin_add_vert(m, (Vec3){ w_side,  y, (z_front + z_back) * 0.45f}, b0, w0, b1, w1);
 }
-
 
 static void hd_stitch_hex(Mannequin *m, const int r0[6], const int r1[6], uint32_t col, int grp) {
     for (int i = 0; i < 6; i++) {
@@ -121,7 +135,6 @@ static void hd_stitch_hex(Mannequin *m, const int r0[6], const int r1[6], uint32
 
 static void hd_quad_ring(Mannequin *m, int out[4], Vec3 c, float rx, float rz_f, float rz_b,
                          int b0, float w0, int b1, float w1) {
-    /* Counter-clockwise around +Y: [0:Front(+Z), 1:Left(-X), 2:Back(-Z), 3:Right(+X)] */
     out[0] = mannequin_add_vert(m, (Vec3){c.x,      c.y, c.z + rz_f}, b0, w0, b1, w1);
     out[1] = mannequin_add_vert(m, (Vec3){c.x - rx, c.y, c.z},        b0, w0, b1, w1);
     out[2] = mannequin_add_vert(m, (Vec3){c.x,      c.y, c.z - rz_b}, b0, w0, b1, w1);
@@ -132,11 +145,8 @@ static void hd_stitch_quad(Mannequin *m, const int r0[4], const int r1[4], uint3
     int upward = (m->verts[r1[0]].bind_pos.y > m->verts[r0[0]].bind_pos.y);
     for (int i = 0; i < 4; i++) {
         int n = (i + 1) & 3;
-        if (upward) {
-            mannequin_add_quad(m, r0[i], r1[i], r1[n], r0[n], col, grp);
-        } else {
-            mannequin_add_quad(m, r0[i], r0[n], r1[n], r1[i], col, grp);
-        }
+        if (upward) mannequin_add_quad(m, r0[i], r1[i], r1[n], r0[n], col, grp);
+        else        mannequin_add_quad(m, r0[i], r0[n], r1[n], r1[i], col, grp);
     }
 }
 
@@ -177,14 +187,14 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
     float leg_sc   = (v_legs == 1) ? 1.22f : ((v_legs == 2) ? 0.82f : 1.00f);
     float foot_sc  = (v_feet == 1) ? 1.30f : ((v_feet == 2) ? 0.85f : 1.00f);
 
-    /* 1. 16-Bone Skeleton Hierarchy */
+    /* 1. 16-Bone Skeleton Hierarchy (Default roles set cleanly; keyframe overrides live on active_roles) */
     int pelvis = mannequin_add_bone(m, -1,     (Vec3){0, 0.96f, 0},     (Vec3){0, 0.20f, 0}, 0.18f, BONE_COLLIDE_HURTBOX);
     int torso  = mannequin_add_bone(m, pelvis, (Vec3){0, 0.20f, 0},     (Vec3){0, 0.48f, 0}, 0.20f, BONE_COLLIDE_HURTBOX);
     int head   = mannequin_add_bone(m, torso,  (Vec3){0, 0.50f, 0.01f}, (Vec3){0, 0.28f, 0}, 0.12f, BONE_COLLIDE_HURTBOX);
 
     int l_sh   = mannequin_add_bone(m, torso,  (Vec3){-sh_x, 0.43f, 0}, (Vec3){0,-0.28f, 0}, 0.08f, BONE_COLLIDE_HURTBOX);
     int l_el   = mannequin_add_bone(m, l_sh,   (Vec3){0,-0.28f, 0},     (Vec3){0,-0.26f, 0}, 0.07f, BONE_COLLIDE_HURTBOX);
-    int l_hand = mannequin_add_bone(m, l_el,   (Vec3){0,-0.26f, 0},     (Vec3){0,-0.14f, 0}, 0.07f, BONE_COLLIDE_HITBOX);
+    int l_hand = mannequin_add_bone(m, l_el,   (Vec3){0,-0.26f, 0},     (Vec3){0,-0.14f, 0}, 0.07f, BONE_COLLIDE_NONE);
 
     int r_sh   = mannequin_add_bone(m, torso,  (Vec3){ sh_x, 0.43f, 0}, (Vec3){0,-0.28f, 0}, 0.08f, BONE_COLLIDE_HURTBOX);
     int r_el   = mannequin_add_bone(m, r_sh,   (Vec3){0,-0.28f, 0},     (Vec3){0,-0.26f, 0}, 0.07f, BONE_COLLIDE_HURTBOX);
@@ -192,13 +202,13 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
 
     int l_hip  = mannequin_add_bone(m, pelvis, (Vec3){-hip_x, 0.0f, 0}, (Vec3){0,-0.44f, 0}, 0.11f, BONE_COLLIDE_HURTBOX);
     int l_knee = mannequin_add_bone(m, l_hip,  (Vec3){0,-0.44f, 0},     (Vec3){0,-0.44f, 0}, 0.09f, BONE_COLLIDE_HURTBOX);
-    int l_foot = mannequin_add_bone(m, l_knee, (Vec3){0,-0.44f, 0},     (Vec3){0,-0.06f, 0.14f}, 0.08f, BONE_COLLIDE_HITBOX);
+    int l_foot = mannequin_add_bone(m, l_knee, (Vec3){0,-0.44f, 0},     (Vec3){0,-0.06f, 0.14f}, 0.08f, BONE_COLLIDE_NONE);
 
     int r_hip  = mannequin_add_bone(m, pelvis, (Vec3){ hip_x, 0.0f, 0}, (Vec3){0,-0.44f, 0}, 0.11f, BONE_COLLIDE_HURTBOX);
     int r_knee = mannequin_add_bone(m, r_hip,  (Vec3){0,-0.44f, 0},     (Vec3){0,-0.44f, 0}, 0.09f, BONE_COLLIDE_HURTBOX);
     int r_foot = mannequin_add_bone(m, r_knee, (Vec3){0,-0.44f, 0},     (Vec3){0,-0.06f, 0.14f}, 0.08f, BONE_COLLIDE_NONE);
 
-    int weap   = mannequin_add_bone(m, r_hand, (Vec3){0,-0.08f, 0},     (Vec3){0, 0.85f, 0}, 0.05f, BONE_COLLIDE_HITBOX);
+    int weap   = mannequin_add_bone(m, r_hand, (Vec3){0,-0.08f, 0},     (Vec3){0, 0.85f, 0}, 0.05f, BONE_COLLIDE_NONE);
 
     /* 2. Sculpted Central Body (Pelvis + Torso + Head) */
     float brow_w  = ((v_head == 2) ? 0.135f : 0.105f) * sh;
@@ -230,7 +240,6 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
     mannequin_add_quad(m, r_crown[5], r_crown[2], r_crown[3], r_crown[4], c_head, GROUP_HEAD);
     mannequin_add_quad(m, r_crotch[0], r_crotch[5], r_crotch[4], r_crotch[3], c_pelvis, GROUP_PELVIS);
     mannequin_add_quad(m, r_crotch[0], r_crotch[3], r_crotch[2], r_crotch[1], c_pelvis, GROUP_PELVIS);
-
 
     /* 3. Faceted 4-Sided Arms & Sculpted Hand + Thumb */
     for (int side = 0; side < 2; side++) {
@@ -304,7 +313,6 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
         int f_toe_bl = mannequin_add_vert(m, (Vec3){hx*1.02f - fw*0.85f, 0.00f,  0.16f}, b_ft, 1.0f, b_ft, 0.0f);
         int f_toe_br = mannequin_add_vert(m, (Vec3){hx*1.02f + fw*0.85f, 0.00f,  0.16f}, b_ft, 1.0f, b_ft, 0.0f);
 
-        /* Ankle to Foot (Outward CCW normals) */
         mannequin_add_tri (m, l3[0], f_inst_r, l3[3], c_feet, GROUP_FEET);
         mannequin_add_tri (m, l3[0], f_inst_l, f_inst_r, c_feet, GROUP_FEET);
         mannequin_add_tri (m, l3[1], f_inst_l, l3[0], c_feet, GROUP_FEET);
@@ -313,7 +321,6 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
         mannequin_add_tri (m, l3[2], f_inst_l, l3[1], c_feet, GROUP_FEET);
         mannequin_add_tri (m, l3[2], f_heel_t, f_inst_l, c_feet, GROUP_FEET);
 
-        /* Foot Upper, Sides, Toe & Sole (Outward CCW normals) */
         mannequin_add_quad(m, f_inst_l, f_toe_tl, f_toe_tr, f_inst_r, c_feet, GROUP_FEET);
         mannequin_add_quad(m, f_toe_tl, f_toe_bl, f_toe_br, f_toe_tr, c_feet, GROUP_FEET);
         mannequin_add_quad(m, f_inst_r, f_toe_tr, f_toe_br, f_sole_r, c_feet, GROUP_FEET);
@@ -324,7 +331,6 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
         mannequin_add_tri (m, f_heel_t, f_heel_b, f_sole_l, c_feet, GROUP_FEET);
         mannequin_add_quad(m, f_sole_l, f_sole_r, f_toe_br, f_toe_bl, c_feet, GROUP_FEET);
         mannequin_add_tri (m, f_heel_b, f_sole_r, f_sole_l, c_feet, GROUP_FEET);
-
     }
 
     /* 5. Optional Right-Hand Weapon */
@@ -343,6 +349,8 @@ static void humanoid_build_skinned(Mannequin *m, Vec3 pos, float yaw, const Huma
         int wt = mannequin_add_vert(m, (Vec3){rx, y0 + len + 0.04f, 0.01f}, weap, 1.0f, weap, 0.0f);
         for (int i = 0; i < 4; i++) mannequin_add_tri(m, w1[(i + 1) & 3], w1[i], wt, c_weap, GROUP_WEAPON);
     }
+
+    humanoid_apply_anatomical_limits(m);
 }
 
 #endif /* HUMANOID_DATA_H */

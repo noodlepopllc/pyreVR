@@ -6,6 +6,16 @@
 #define PVR_WIDTH  1280
 #define PVR_HEIGHT 720
 
+/* Authoring frame rate. This is the tick the frame-pacing loop waits for (each app paces at
+   PVR_FRAME_SEC), i.e. the "counter that fires X times a second". Runtime timing is NOT
+   derived from it -- animation integrates measured wall-clock dt -- so playback tempo is
+   unchanged no matter what this is set to; raising it only densifies sampling. All runtime
+   frame rates are assumed to be whole multiples of it (30/60/120/240), so a keyframe
+   boundary always coincides with a rendered tick at any supported rate. Change the pacing
+   rate by editing PVR_TARGET_FPS alone. */
+#define PVR_TARGET_FPS 30
+#define PVR_FRAME_SEC  (1.0 / (double)PVR_TARGET_FPS)
+
 typedef struct { float x, y, z; } Vec3;
 
 typedef struct {

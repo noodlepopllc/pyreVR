@@ -1,0 +1,27 @@
+# Build outputs
+*.exe
+*.obj
+*.o
+*.dll
+*.ilk
+*.pdb
+
+# Executables produced by build.sh
+bin/
+
+# Rendered preview output from render_sheet.exe
+*.bmp
+
+# Vendored TinyCC toolchain (untracked ~ grab your own tcc/ to run build.sh)
+tcc/
+
+# Editor-generated asset files.
+# Force-add a specific asset you want to version with:  git add -f character.txt
+character.txt
+anim_clip.txt
+level.txt
+
+# OS cruft
+Thumbs.db
+Desktop.ini
+.DS_Store

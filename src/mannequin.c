@@ -4,6 +4,17 @@
 
 typedef struct { float m[3][4]; } Mat43;
 
+static float clampf_val(float v, float lo, float hi) {
+    return (v < lo) ? lo : ((v > hi) ? hi : v);
+}
+
+static float step_toward(float cur, float target, float max_delta) {
+    float diff = target - cur;
+    if (diff >  max_delta) return cur + max_delta;
+    if (diff < -max_delta) return cur - max_delta;
+    return target;
+}
+
 static Mat43 mat43_local(Vec3 t, Vec3 r) {
     float cx = (float)cos(r.x), sx = (float)sin(r.x);
     float cy = (float)cos(r.y), sy = (float)sin(r.y);
@@ -43,14 +54,11 @@ static Mat43 mat43_mul(Mat43 a, Mat43 b) {
     return out;
 }
 
-/* Exact inverse for rigid rotation+translation 3x4 matrix */
 static Mat43 mat43_invert_rigid(Mat43 a) {
     Mat43 inv;
     int r, c;
     for (r = 0; r < 3; r++) {
-        for (c = 0; c < 3; c++) {
-            inv.m[r][c] = a.m[c][r];
-        }
+        for (c = 0; c < 3; c++) inv.m[r][c] = a.m[c][r];
         inv.m[r][3] = -(inv.m[r][0] * a.m[0][3] +
                         inv.m[r][1] * a.m[1][3] +
                         inv.m[r][2] * a.m[2][3]);
@@ -74,14 +82,43 @@ void mannequin_init(Mannequin *m, Vec3 pos, float yaw) {
 }
 
 int mannequin_add_bone(Mannequin *m, int parent, Vec3 offset, Vec3 bone_end,
-                       float radius, int collide_role) {
+                       float radius, int default_role) {
     if (m->bone_count >= MANNEQUIN_MAX_BONES) return -1;
     int idx = m->bone_count++;
     m->bones[idx] = (BoneNode){
-        .parent = parent, .offset = offset, .bone_end = bone_end,
-        .radius = radius, .collide_role = collide_role
+        .parent       = parent,
+        .offset       = offset,
+        .bone_end     = bone_end,
+        .radius       = radius,
+        .default_role = default_role,
+        .min_rot      = { -3.1416f, -3.1416f, -3.1416f },
+        .max_rot      = {  3.1416f,  3.1416f,  3.1416f },
+        .max_vel      = 24.0f
     };
+    m->active_roles[idx] = default_role;
     return idx;
+}
+
+void mannequin_set_bone_limits(Mannequin *m, int bone_idx, Vec3 min_rot, Vec3 max_rot, float max_vel) {
+    if (bone_idx < 0 || bone_idx >= m->bone_count) return;
+    m->bones[bone_idx].min_rot = min_rot;
+    m->bones[bone_idx].max_rot = max_rot;
+    m->bones[bone_idx].max_vel = max_vel;
+}
+
+void mannequin_reset_roles(Mannequin *m) {
+    for (int i = 0; i < m->bone_count; i++) {
+        m->active_roles[i] = m->bones[i].default_role;
+    }
+}
+
+void mannequin_clamp_pose(Mannequin *m) {
+    for (int i = 0; i < m->bone_count; i++) {
+        const BoneNode *b = &m->bones[i];
+        m->pose_rot[i].x = clampf_val(m->pose_rot[i].x, b->min_rot.x, b->max_rot.x);
+        m->pose_rot[i].y = clampf_val(m->pose_rot[i].y, b->min_rot.y, b->max_rot.y);
+        m->pose_rot[i].z = clampf_val(m->pose_rot[i].z, b->min_rot.z, b->max_rot.z);
+    }
 }
 
 int mannequin_add_vert(Mannequin *m, Vec3 bind_pos, int b0, float w0, int b1, float w1) {
@@ -104,13 +141,14 @@ void mannequin_add_quad(Mannequin *m, int i0, int i1, int i2, int i3, uint32_t c
 }
 
 void mannequin_apply_pose(Mannequin *m, const KeyframePose *pose) {
-    int i;
+    mannequin_reset_roles(m);
     m->pose_root_offset = pose->root_offset;
-    for (i = 0; i < m->bone_count; i++) m->pose_rot[i] = pose->rot[i];
+    for (int i = 0; i < m->bone_count; i++) m->pose_rot[i] = pose->rot[i];
+    mannequin_clamp_pose(m);
 }
 
 void mannequin_blend_pose(Mannequin *m, const KeyframePose *a, const KeyframePose *b, float alpha) {
-    int i;
+    mannequin_reset_roles(m);
     if (alpha < 0.0f) alpha = 0.0f;
     if (alpha > 1.0f) alpha = 1.0f;
     float s = alpha * alpha * (3.0f - 2.0f * alpha);
@@ -119,11 +157,46 @@ void mannequin_blend_pose(Mannequin *m, const KeyframePose *a, const KeyframePos
     m->pose_root_offset.y = a->root_offset.y + (b->root_offset.y - a->root_offset.y) * s;
     m->pose_root_offset.z = a->root_offset.z + (b->root_offset.z - a->root_offset.z) * s;
 
-    for (i = 0; i < m->bone_count; i++) {
+    for (int i = 0; i < m->bone_count; i++) {
         m->pose_rot[i].x = a->rot[i].x + (b->rot[i].x - a->rot[i].x) * s;
         m->pose_rot[i].y = a->rot[i].y + (b->rot[i].y - a->rot[i].y) * s;
         m->pose_rot[i].z = a->rot[i].z + (b->rot[i].z - a->rot[i].z) * s;
     }
+    mannequin_clamp_pose(m);
+}
+
+/* Rate-limited approach toward target. Returns 1 once every axis has come to rest
+   exactly on its clamped target, so callers can end a transition when the rig physically
+   settles instead of on an arbitrary timer. */
+int mannequin_step_constrained(Mannequin *m, const KeyframePose *target, float dt) {
+    mannequin_reset_roles(m);
+    int arrived = 1;
+
+    /* Root translation speed cap (e.g. 4.5 m/s max lunge/jump speed) */
+    float max_root_step = 4.5f * dt;
+    float rx = step_toward(m->pose_root_offset.x, target->root_offset.x, max_root_step);
+    float ry = step_toward(m->pose_root_offset.y, target->root_offset.y, max_root_step);
+    float rz = step_toward(m->pose_root_offset.z, target->root_offset.z, max_root_step);
+    arrived = arrived && (rx == m->pose_root_offset.x) && (ry == m->pose_root_offset.y) &&
+                         (rz == m->pose_root_offset.z);
+    m->pose_root_offset = (Vec3){ rx, ry, rz };
+
+    for (int i = 0; i < m->bone_count; i++) {
+        const BoneNode *b = &m->bones[i];
+        float max_step = (b->max_vel > 0.0f) ? (b->max_vel * dt) : 100.0f;
+
+        float tx = clampf_val(target->rot[i].x, b->min_rot.x, b->max_rot.x);
+        float ty = clampf_val(target->rot[i].y, b->min_rot.y, b->max_rot.y);
+        float tz = clampf_val(target->rot[i].z, b->min_rot.z, b->max_rot.z);
+
+        float nx = step_toward(m->pose_rot[i].x, tx, max_step);
+        float ny = step_toward(m->pose_rot[i].y, ty, max_step);
+        float nz = step_toward(m->pose_rot[i].z, tz, max_step);
+        arrived = arrived && (nx == m->pose_rot[i].x) && (ny == m->pose_rot[i].y) &&
+                             (nz == m->pose_rot[i].z);
+        m->pose_rot[i] = (Vec3){ nx, ny, nz };
+    }
+    return arrived;
 }
 
 static void compute_posed_and_skin_matrices(const Mannequin *m,
@@ -131,9 +204,8 @@ static void compute_posed_and_skin_matrices(const Mannequin *m,
                                             Mat43 out_skin[MANNEQUIN_MAX_BONES]) {
     Mat43 root_m = mat43_local(m->pos, (Vec3){0.0f, m->yaw, 0.0f});
     Mat43 bind_world[MANNEQUIN_MAX_BONES];
-    int i;
 
-    for (i = 0; i < m->bone_count; i++) {
+    for (int i = 0; i < m->bone_count; i++) {
         Vec3 off_posed = m->bones[i].offset;
         if (m->bones[i].parent < 0) {
             off_posed.x += m->pose_root_offset.x;
@@ -159,13 +231,11 @@ static void compute_posed_and_skin_matrices(const Mannequin *m,
     }
 }
 
-
 void mannequin_update_fk(Mannequin *m) {
     Mat43 world_m[MANNEQUIN_MAX_BONES];
-    int i;
     compute_posed_and_skin_matrices(m, world_m, NULL);
 
-    for (i = 0; i < m->bone_count; i++) {
+    for (int i = 0; i < m->bone_count; i++) {
         m->world_base[i] = mat43_point(world_m[i], (Vec3){0, 0, 0});
         m->world_tip[i]  = mat43_point(world_m[i], m->bones[i].bone_end);
     }
@@ -175,12 +245,10 @@ void mannequin_draw(const Mannequin *m) {
     Mat43 world_m[MANNEQUIN_MAX_BONES];
     Mat43 skin_m[MANNEQUIN_MAX_BONES];
     Vec3  skinned_verts[MANNEQUIN_MAX_VERTS];
-    int i;
 
     compute_posed_and_skin_matrices(m, world_m, skin_m);
 
-    /* Skin every vertex once using 2-bone Linear Blend Skinning */
-    for (i = 0; i < m->vert_count; i++) {
+    for (int i = 0; i < m->vert_count; i++) {
         const SkinVertex *v = &m->verts[i];
         Vec3 p0 = mat43_point(skin_m[v->b0], v->bind_pos);
         if (v->w1 > 0.001f) {
@@ -195,8 +263,7 @@ void mannequin_draw(const Mannequin *m) {
         }
     }
 
-    /* Submit unified low-poly mesh triangles */
-    for (i = 0; i < m->tri_count; i++) {
+    for (int i = 0; i < m->tri_count; i++) {
         const SkinTri *t = &m->tris[i];
         uint32_t col = m->flash_rgb ? m->flash_rgb : t->color;
         pvr_submit_tri(skinned_verts[t->i0], skinned_verts[t->i1], skinned_verts[t->i2],
@@ -214,10 +281,7 @@ static float segment_dist_sq(Vec3 p1, Vec3 q1, Vec3 p2, Vec3 q2, Vec3 *mid_out) 
     float f = d2.x*r.x  + d2.y*r.y  + d2.z*r.z;
     float s = 0.0f, t = 0.0f;
 
-    if (a <= 1e-6f && e <= 1e-6f) {
-        *mid_out = p1;
-        return r.x*r.x + r.y*r.y + r.z*r.z;
-    }
+    if (a <= 1e-6f && e <= 1e-6f) { *mid_out = p1; return r.x*r.x + r.y*r.y + r.z*r.z; }
     if (a <= 1e-6f) {
         t = f / e; if (t < 0.0f) t = 0.0f; else if (t > 1.0f) t = 1.0f;
     } else {
@@ -245,12 +309,11 @@ static float segment_dist_sq(Vec3 p1, Vec3 q1, Vec3 p2, Vec3 q2, Vec3 *mid_out) 
 
 HitResult mannequin_check_hits(const Mannequin *attacker, const Mannequin *defender) {
     HitResult res = { 0, -1, -1, {0, 0, 0} };
-    int i, j;
 
-    for (i = 0; i < attacker->bone_count; i++) {
-        if (attacker->bones[i].collide_role != BONE_COLLIDE_HITBOX) continue;
-        for (j = 0; j < defender->bone_count; j++) {
-            if (defender->bones[j].collide_role != BONE_COLLIDE_HURTBOX) continue;
+    for (int i = 0; i < attacker->bone_count; i++) {
+        if (attacker->active_roles[i] != BONE_COLLIDE_HITBOX) continue;
+        for (int j = 0; j < defender->bone_count; j++) {
+            if (defender->active_roles[j] != BONE_COLLIDE_HURTBOX) continue;
             float sum_r = attacker->bones[i].radius + defender->bones[j].radius;
             Vec3 impact;
             float d2 = segment_dist_sq(attacker->world_base[i], attacker->world_tip[i],

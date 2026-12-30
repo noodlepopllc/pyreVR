@@ -1,4 +1,23 @@
 #!/bin/sh
-tcc/tcc.exe -O2 char_editor.c pvr_engine.c mannequin.c -luser32 -lgdi32 -o char_editor.exe
-tcc/tcc.exe -O2 fighter_game.c pvr_engine.c mannequin.c -luser32 -lgdi32 -o fighter_game.exe
+# pyreVR build script -- run from the repo root:  sh build.sh
+# Sources live in src/, executables land in bin/.
+#
+# NOTE: the apps open their data files (character.txt, anim_clip.txt, level.txt) by bare
+# name, which the OS resolves against the CURRENT DIRECTORY, not the executable's folder.
+# Launch them from the repo root, e.g.  ./bin/char_editor.exe
+set -e
+
+TCC=tcc/tcc.exe
+SRC=src
+OUT=bin
+CFLAGS="-O2 -I$SRC"
+
+mkdir -p "$OUT"
+
+$TCC $CFLAGS "$SRC/char_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/char_editor.exe"
+$TCC $CFLAGS "$SRC/fighter_game.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
+$TCC $CFLAGS "$SRC/render_sheet.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -o "$OUT/render_sheet.exe"
+$TCC $CFLAGS "$SRC/voxel_editor.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/voxel_editor.exe"
+
+echo "Built 4 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
 
