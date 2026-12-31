@@ -40,7 +40,10 @@ before.
 | **`src/humanoid_data.h`** | **Anatomical Low-Poly Base Mesh & Presets.** Procedural ~200-triangle low-poly mesh builder (Male/Female/Heavy variants, weapons, color palette) and built-in starter poses. |
 | **`src/asset_io.h`** | **Plain-Text Asset Serializer.** Saves and loads `character.txt` and `anim_clip.txt` using human-readable `|`-delimited lines. |
 | **`src/voxel_world.h`** | **Voxel Arena & Terrain.** `32×16×32` block grid with a 9-material palette, face-culled mesh emission, per-block collision lookups, and `level.txt` save/load. |
-| **`src/char_editor.c`** | **Win32 Character & Timeline Studio.** Double-buffered GDI window (`BitBlt`), frame pacer at `PVR_TARGET_FPS` (30 by default, set in `pvr_engine.h`), visual timeline + acceleration curve editor with switchable 8- or 16-slot tracks (`R`), and 3D hitbox gizmos. |
+| **`src/char_editor.c`** | **Mesh, colour and rig editor.** Turntable, per-part colour/variant/scale, 3D hitbox gizmos. |
+| **`src/anim_editor.c`** | **Keyframe and timing editor.** Visual timeline + acceleration curve editor with switchable 8- or 16-slot tracks (`R`), posing clamped by the opened rig's joint limits. |
+| **`src/studio_host.h`** | The plumbing both editors share: window, double-buffered GDI DIB (`BitBlt`), menu and file dialogs, frame pacer at `PVR_TARGET_FPS` (30 by default, set in `pvr_engine.h`), camera, stage, pedestal, gizmos, text. |
+| **`src/pick_file.h`** | The standard Windows Open / Save As dialog. |
 | **`src/fighter_game.c`** | **Playable Demo Game.** Loads `character.txt` / `anim_clip.txt` / `level.txt` (falling back to the built-in mesh, a 3-key jab clip, and a default courtyard), and layers hit-stop, knockback, pushbox separation, block states, voxel gravity, jumping, ledge step-up, and a sparring AI on top of the engine. |
 | **`src/voxel_editor.c`** | **Win32 Voxel Block Builder.** Place and erase blocks in a live 3D viewport, scale the preview dummy, load arena presets, and save/load `level.txt` for use by `fighter_game.exe`. |
 | **`src/pyre_vm.h`** | **Scripting Core.** Tokenizer, integer data stack, arity-checked word dispatch. Knows nothing about voxels or meshes: words reach their state through an opaque `ctx`, so a new domain is a new word table, never an edit here. |
@@ -69,6 +72,7 @@ Or invoke **TinyCC** directly:
 ```sh
 mkdir -p bin
 tcc/tcc.exe -O2 -Isrc src/char_editor.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/char_editor.exe
+tcc/tcc.exe -O2 -Isrc src/anim_editor.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/anim_editor.exe
 tcc/tcc.exe -O2 -Isrc src/fighter_game.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/fighter_game.exe
 tcc/tcc.exe -O2 -Isrc src/voxel_editor.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/voxel_editor.exe
 tcc/tcc.exe -O2 -Isrc src/anim.c       src/pvr_engine.c src/mannequin.c -o bin/anim.exe
@@ -78,7 +82,7 @@ tcc/tcc.exe -O2 -Isrc src/pyre_run.c    src/pvr_engine.c src/mannequin.c -o bin/
 ./bin/char_editor.exe
 ```
 
-`char_editor`, `fighter_game`, and `voxel_editor` read and write `character.txt` / `anim_clip.txt` /
+`char_editor`, `anim_editor`, `fighter_game`, and `voxel_editor` read and write `character.txt` / `anim_clip.txt` /
 `level.txt` from the current working directory (or `PYRE_DATA`), so launch them from the repo root
 unless you have configured that variable. `anim` is a headless console tool — it opens no window and
 writes an image instead:
@@ -126,21 +130,25 @@ viewer and the console tool are one program with two front ends.
 
 ---
 
-## 3. Editor Controls (`bin/char_editor.exe`)
+## 3. Studio Controls (`bin/char_editor.exe`, `bin/anim_editor.exe`)
 
-On launch, the editor starts paused in a Neutral Standing Pose (K1) inside **Timeline & Pose Studio** mode. Press `M` at any time to switch between **Timeline & Pose Studio** and **Mesh & Color Editor**.
+One window, one job: `char_editor.exe` sculpts the mesh, colours and rig, `anim_editor.exe` poses
+keyframes and times them. Files come through the ordinary Windows Open and Save As dialogs under
+**File**, or from the command line (`bin/char_editor.exe hero.txt`,
+`bin/anim_editor.exe hero.txt walk.txt`). `anim_editor` wants a rig as well as a clip, because the
+joint limits it poses against are read from it. `anim_editor` opens paused on a Neutral Standing
+Pose (K1).
 
-### Global Controls (Work in Both Modes)
+### Controls in both windows
 
 | Key | Action |
 | :--- | :--- |
-| `M` | Switch between Timeline & Pose Studio and Mesh & Color Editor |
+| `Ctrl+O` / `Ctrl+S` / `Ctrl+Shift+S` | Open, Save, Save As |
+| `Esc` | Close the window |
 | `Left` / `Right` Arrows | Spin the turntable 360° around the character |
 | `Up` / `Down` Arrows | Raise or lower the camera height |
-| `P` / `Shift + P` | Save / Load `character.txt` |
-| `O` / `Shift + O` | Save / Load `anim_clip.txt` |
 
-### Mode A: Timeline & Pose Studio (`M`)
+### Keyframes and timing (`anim_editor.exe`)
 
 | Key | Action |
 | :--- | :--- |
@@ -169,7 +177,7 @@ On launch, the editor starts paused in a Neutral Standing Pose (K1) inside **Tim
 > key parks the limb on the stop instead of letting it hyperextend, and the clamped angle is written back into the
 > keyframe — what you see in the viewport is exactly what gets saved and played back.
 
-### Mode B: Mesh & Color Editor (`M`)
+### Mesh, colour and rig (`char_editor.exe`)
 
 | Key | Action |
 | :--- | :--- |
@@ -395,7 +403,7 @@ One line per keyframe (up to `MAX_TIMELINE_KEYS` = 16). `ease` is `0` = LINEAR, 
 `[LOCK]` frame that refuses one. The `roles` list is 16 comma-separated collision roles applied live when that
 frame is active, followed by 16 pipe-separated `(pitch, yaw, roll)` euler triples in radians.
 
-`char_editor` edits in either an **8-slot** or **16-slot** track (`R` toggles). Storage is always 16, so a 16-key
+`anim_editor` edits in either an **8-slot** or **16-slot** track (`R` toggles). Storage is always 16, so a 16-key
 clip loads whole in 16-slot mode; loading it in 8-slot mode keeps the first 8 and says so. `fighter_game` and
 `anim` always read the full 16.
 

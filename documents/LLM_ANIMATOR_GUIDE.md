@@ -73,7 +73,7 @@ K|duration|ease|cancellable|root_x|root_y|root_z|r0,r1,...,r15|rx0,ry0,rz0|rx1,r
 
 ### Length, limits and malformed lines
 
-* **16 keyframes maximum.** A longer file is not an error, it is silently cut off at 16. The `char_editor` can also run in an 8-slot track mode, in which case loading a 16-key clip keeps only the first 8 and says so in its banner.
+* **16 keyframes maximum.** A longer file is not an error, it is silently cut off at 16. The `anim_editor` can also run in an 8-slot track mode, in which case loading a 16-key clip keeps only the first 8 and says so in its banner.
 * **Any count from 1 to 16 works.** There is no minimum above one keyframe and no requirement to pad a clip to 4, 8, or 16. A single-key file is valid and renders as a static hold. What you cannot do is exceed 16.
 * **A clip with zero keyframes is not valid.** A file with no `K|` line at all fails to load, and the editor says so rather than showing an empty track.
 * **`duration` is used exactly as written.** The editor nudges one frame at a time (`1/30` s) between `0.067` and `1.00` s; a file with `5.000` or `0.000` loads unchanged and plays that way. Prefer durations that are whole multiples of `1/30` (`0.133`, `0.167`, `0.200`, ...) so every keyframe lands exactly on a rendered frame.

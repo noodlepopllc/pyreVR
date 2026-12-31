@@ -14,7 +14,9 @@ CFLAGS="-O2 -I$SRC"
 
 mkdir -p "$OUT"
 
+# The studio is two windows now: one for the mesh, one for the keyframes. They share src/studio_host.h.
 $TCC $CFLAGS "$SRC/char_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/char_editor.exe"
+$TCC $CFLAGS "$SRC/anim_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/anim_editor.exe"
 $TCC $CFLAGS "$SRC/fighter_game.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
 $TCC $CFLAGS "$SRC/voxel_editor.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/voxel_editor.exe"
 
@@ -27,5 +29,5 @@ $TCC $CFLAGS "$SRC/anim_view.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 
 # along because asset_io.h's character loader calls it, and the future rig words need it anyway.
 $TCC $CFLAGS "$SRC/pyre_run.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -o "$OUT/pyre_run.exe"
 
-echo "Built 6 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
+echo "Built 7 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
 
