@@ -38,15 +38,35 @@ typedef struct {
 #define STUDIO_CMD_NEW    5
 #define STUDIO_CMD_QUIT   6
 
-typedef struct { int id; const char *label; } StudioMenuItem;   /* id 0 draws a separator */
+/* A menu table is a list of these, ended by an all-zero entry. STUDIO_SEP draws a separator, and is
+   NOT the end of the table -- which is why it carries an id of -1 rather than 0. Using {0, NULL} for a
+   separator looks obvious, and silently deletes every item after it, Quit included. */
+typedef struct { int id; const char *label; } StudioMenuItem;
+#define STUDIO_SEP { -1, NULL }
 
 /* A menu pick is stashed here and eaten by the app's own loop. The editors read keys by polling and
    do their work between frames, so a menu item is just another thing that happened since last frame
    -- routing it through a callback instead would run file code in the middle of message handling. */
 static int g_studio_command = 0;
 
+/* One window per process, so the window proc can find the back buffer without a message. Set once by
+   studio_open and read by WM_PAINT. */
+static Studio *g_studio = NULL;
+
 static LRESULT CALLBACK studio_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == WM_ERASEBKGND) return 1;      /* we repaint every pixel ourselves; erasing flickers */
+    if (msg == WM_PAINT) {
+        /* Paint from the back buffer instead of just validating. A file dialog dragged across this
+           window, or another window moved off it, invalidates the client; letting DefWindowProc
+           validate without drawing leaves those exposed pixels showing whatever was underneath until
+           the next frame, which reads as a flicker. */
+        PAINTSTRUCT ps;
+        HDC win = BeginPaint(hwnd, &ps);
+        if (g_studio && g_studio->bits)
+            BitBlt(win, 0, 0, PVR_WIDTH, PVR_HEIGHT, g_studio->dc, 0, 0, SRCCOPY);
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
     if (msg == WM_COMMAND) { g_studio_command = LOWORD(wp); return 0; }
     if (msg == WM_DESTROY) { PostQuitMessage(0); return 0; }
     return DefWindowProcA(hwnd, msg, wp, lp);
@@ -61,9 +81,26 @@ static void studio_add_menu(Studio *s, const char *title, const StudioMenuItem *
     if (!bar) { bar = CreateMenu(); SetMenu(s->hwnd, bar); }
 
     HMENU pop = CreatePopupMenu();
-    for (int i = 0; items[i].label; i++)
-        AppendMenuA(pop, items[i].id ? MF_STRING : MF_SEPARATOR, (UINT_PTR)items[i].id, items[i].label);
+    for (int i = 0; items[i].id || items[i].label; i++)
+        AppendMenuA(pop, items[i].id < 0 ? MF_SEPARATOR : MF_STRING,
+                    (UINT_PTR)(items[i].id < 0 ? 0 : items[i].id), items[i].label);
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)pop, title);
+
+    /* A menu attached to a window that is already visible is neither drawn nor given the non-client
+       area it needs: the client stays exactly PVR_HEIGHT tall, so the bar would sit on top of the
+       framebuffer and eat the bottom of the HUD. Ask for the bar, then hand back the rows it took, so
+       the viewport stays pixel-for-pixel the size the framebuffer is. Measured rather than assumed,
+       because a menu bar's height is a per-machine DPI setting. */
+    DrawMenuBar(s->hwnd);
+    for (int tries = 0; tries < 4; tries++) {
+        RECT cr, wr;
+        int short_by;
+        GetClientRect(s->hwnd, &cr);
+        short_by = PVR_HEIGHT - (cr.bottom - cr.top);
+        if (short_by <= 0) break;
+        GetWindowRect(s->hwnd, &wr);
+        MoveWindow(s->hwnd, wr.left, wr.top, wr.right - wr.left, wr.bottom - wr.top + short_by, TRUE);
+    }
 }
 
 /* Returns 0 if the window or its back buffer could not be created, with the reason in the title bar,
@@ -73,6 +110,7 @@ static int studio_open(Studio *s, HINSTANCE inst, const char *title) {
     WNDCLASSA wc = {0};
 
     memset(s, 0, sizeof *s);
+    g_studio = s;                        /* so WM_PAINT has somewhere to get pixels from */
     wc.lpfnWndProc   = studio_wndproc;
     wc.hInstance     = inst;
     wc.hCursor       = LoadCursor(NULL, IDC_ARROW);
@@ -102,9 +140,21 @@ static int studio_open(Studio *s, HINSTANCE inst, const char *title) {
     return 1;
 }
 
-/* The finished 3D frame, then the screen. Draw the HUD after this in the caller, or it gets covered. */
-static void studio_present(Studio *s) {
+/* The frame is handed over in two steps, and the order matters. studio_upload() copies the rendered
+ * image into the back buffer; studio_hud() is that same buffer's DC, which is where the HUD belongs;
+ * studio_present() puts the whole thing on screen in a single BitBlt.
+ *
+ * One blit is the whole point. Text drawn straight onto the window DC after the blit is a second,
+ * separate paint: the next frame's blit wipes it and it reappears a moment later, which is exactly the
+ * flicker that shows up as a HUD that strobes at 30 FPS. Nothing between upload and present should
+ * touch the screen. */
+static void studio_upload(Studio *s) {
     memcpy(s->bits, pvr_get_framebuffer(), (size_t)PVR_WIDTH * PVR_HEIGHT * sizeof(uint32_t));
+}
+
+static HDC studio_hud(Studio *s) { return s->dc; }
+
+static void studio_present(Studio *s) {
     BitBlt(s->screen, 0, 0, PVR_WIDTH, PVR_HEIGHT, s->dc, 0, 0, SRCCOPY);
 }
 

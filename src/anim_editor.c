@@ -276,32 +276,31 @@ static void draw_timeline_panel(Clip *c, HDC dc) {
 }
 
 static void draw_hud(Clip *c, HDC dc) {
-    char line[600], *p = line;
+    char line[700], *p = line;
 
-    p = put(p, "ANIMATION EDITOR  |  [Space] Play  [Z/X] Key  [Del] Remove  [R] 8/16 slots  [Y] Preset  [N] Neutral  [Esc] Quit");
+    p = put(p, "ANIMATION EDITOR   |   [Space] Play / Pause      [Z] Previous key      [X] Next key (adds one)      [Backspace] Remove key      [R] 8 / 16 slots");
     studio_text(dc, 18, 14, RGB(235, 242, 255), line);
 
     p = line;
-    p = putii(p, "K%d of %d", c->active_key + 1, c->key_count);
-    p = puti(p, " (%d slots)", c->key_limit);
-    p = put(p, "  ");
-    p = puts_(p, "%s", HUMANOID_BONE_NAMES[c->bone]);
-    p = put(p, "  [WS/AD/QE] Rot  [IK/JL/UH] Root  [G] Ease ");
-    p = put(p, EASE_NAMES[c->keys[c->active_key].accel_curve]);
-    p = put(p, "  [T] ");
-    p = put(p, c->keys[c->active_key].cancellable ? "[CAN]" : "[LOCK]");
-    studio_text(dc, 18, 38, RGB(165, 195, 230), line);
+    p = put(p, "Bone: [Tab] cycle      Pose: [W/S] [A/D] [Q/E] rotate      Root: [I/K] [J/L] [U/H] move      [G] Ease      [T] Cancellable      [F] Hitbox role      [[ / ]] Key length      [B] Feint");
+    studio_text(dc, 18, 34, RGB(190, 214, 244), line);
 
     p = line;
+    p = put(p, "File:  Ctrl+O Open clip    Ctrl+S Save    Ctrl+Shift+S Save As    File > Open character to pose against    Esc Quit");
+    studio_text(dc, 18, 54, RGB(150, 178, 212), line);
+
+    p = line;
+    p = putii(p, "K%d of %d", c->active_key + 1, c->key_count);
+    p = puti(p, " (%d slots)   ", c->key_limit);
     p = puts_(p, "%s", c->clip_path[0] ? c->clip_path : "unsaved");
     p = put(p, c->dirty ? "  *unsaved" : "");
-    p = put(p, "   posed against ");
+    p = put(p, "     posed against ");
     p = puts_(p, "%s", c->rig_path[0] ? c->rig_path : "the built-in mesh");
-    studio_text(dc, 18, 60, RGB(140, 165, 200), line);
+    studio_text(dc, 18, 78, RGB(140, 165, 200), line);
 
     if (c->banner_frames > 0) {
         c->banner_frames--;
-        studio_text(dc, 18, 84, RGB(110, 245, 150), c->banner);
+        studio_text(dc, 18, 102, RGB(110, 245, 150), c->banner);
     }
 }
 
@@ -323,9 +322,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         { STUDIO_CMD_OPEN,    "&Open clip...\tCtrl+O" },
         { STUDIO_CMD_SAVE,    "&Save clip\tCtrl+S" },
         { STUDIO_CMD_SAVE_AS, "Save clip &as...\tCtrl+Shift+S" },
-        { 0, NULL },
+        STUDIO_SEP,
         { STUDIO_CMD_OPEN_2,  "Open &character to pose against..." },
-        { 0, NULL },
+        STUDIO_SEP,
         { STUDIO_CMD_QUIT,    "&Quit\tEsc" },
         { 0, NULL }
     };
@@ -357,8 +356,8 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     }
     if (!rig_loaded && c.clip_path[0]) say(&c, "No rig found - posing against the built-in mesh and its default limits.");
 
-    KeyEdge k_esc, k_mod, k_tab, k_sp, k_z, k_x, k_del, k_slot, k_lbr, k_rbr, k_g, k_t, k_n, k_y, k_f, k_b;
-    memset(&k_esc, 0, sizeof k_esc); memset(&k_mod, 0, sizeof k_mod);
+    KeyEdge k_esc, k_open, k_save, k_tab, k_sp, k_z, k_x, k_del, k_slot, k_lbr, k_rbr, k_g, k_t, k_n, k_y, k_f, k_b;
+    memset(&k_esc, 0, sizeof k_esc); memset(&k_open, 0, sizeof k_open); memset(&k_save, 0, sizeof k_save);
     memset(&k_tab, 0, sizeof k_tab); memset(&k_sp, 0, sizeof k_sp);
     memset(&k_z, 0, sizeof k_z); memset(&k_x, 0, sizeof k_x); memset(&k_del, 0, sizeof k_del);
     memset(&k_slot, 0, sizeof k_slot); memset(&k_lbr, 0, sizeof k_lbr); memset(&k_rbr, 0, sizeof k_rbr);
@@ -383,14 +382,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         if (key_pressed(&k_esc, VK_ESCAPE)) PostMessageA(s.hwnd, WM_CLOSE, 0, 0);
 
         int command = studio_take_command();
-        if (key_pressed(&k_mod, 'O') && key_held(VK_CONTROL)) command = STUDIO_CMD_OPEN;
-        if (key_pressed(&k_mod, 'S') && key_held(VK_CONTROL)) command = key_held(VK_SHIFT) ? STUDIO_CMD_SAVE_AS : STUDIO_CMD_SAVE;
+        if (key_pressed(&k_open, 'O') && key_held(VK_CONTROL)) command = STUDIO_CMD_OPEN;
+        if (key_pressed(&k_save, 'S') && key_held(VK_CONTROL)) command = key_held(VK_SHIFT) ? STUDIO_CMD_SAVE_AS : STUDIO_CMD_SAVE;
 
         switch (command) {
-            case STUDIO_CMD_OPEN:    open_clip(&c, s.hwnd); k_mod.was_down = 1; break;
+            case STUDIO_CMD_OPEN:    open_clip(&c, s.hwnd); k_open.was_down = 1; break;
             case STUDIO_CMD_OPEN_2:  open_rig(&c, s.hwnd); break;
-            case STUDIO_CMD_SAVE:    save_clip(&c, s.hwnd, 0); k_mod.was_down = 1; break;
-            case STUDIO_CMD_SAVE_AS: save_clip(&c, s.hwnd, 1); k_mod.was_down = 1; break;
+            case STUDIO_CMD_SAVE:    save_clip(&c, s.hwnd, 0); k_save.was_down = 1; break;
+            case STUDIO_CMD_SAVE_AS: save_clip(&c, s.hwnd, 1); k_save.was_down = 1; break;
             case STUDIO_CMD_QUIT:    PostMessageA(s.hwnd, WM_CLOSE, 0, 0); break;
             default: break;
         }
@@ -593,9 +592,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         studio_pedestal();
         pvr_render_frame();
 
+        studio_upload(&s);
+        draw_hud(&c, studio_hud(&s));
+        draw_timeline_panel(&c, studio_hud(&s));
         studio_present(&s);
-        draw_hud(&c, s.dc);
-        draw_timeline_panel(&c, s.dc);
 
         if ((++frame & 7) == 0) {
             char *p = s.title;

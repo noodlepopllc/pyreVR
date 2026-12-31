@@ -53,8 +53,15 @@ static const HumanoidConfig DEFAULT_CFG = {
 };
 
 /* Rebuild the mesh from the config as it stands. Everything the editor can change lives in cfg, so
-   this is the only way the viewport shows an edit. */
+   this is the only way the viewport shows an edit.
+
+   The scale guard is not decoration. scale is a multiplier on every width and depth in the builder, so
+   a config that was never filled in -- a struct that came out of static storage, where scale is 0.0 and
+   not 1.0 -- produces a character with no thickness at all, which looks exactly like the model being
+   destroyed. Costing one comparison per part to make that unrepresentable is cheap. */
 static void rebuild(Editor *e) {
+    for (int g = 0; g < GROUP_COUNT; g++)
+        if (!(e->cfg.scale[g] > 0.0f)) e->cfg.scale[g] = 1.0f;
     humanoid_build_skinned(&e->body, (Vec3){0, 0, 0}, e->turntable_yaw, &e->cfg);
     e->from_file = 0;         /* what is on screen now is exactly what the config builds */
 }
@@ -118,23 +125,26 @@ static void save_rig(Editor *e, HWND hwnd, int ask_where) {
 static void draw_hud(Editor *e, HDC dc) {
     char line[600], *p = line;
 
-    p = put(p, "CHARACTER EDITOR  |  Part [1-8/Tab]  [C] Colour  [V] Shape  [W/S] Zoom  [<- ->] Turn  [Esc] Quit");
+    p = put(p, "CHARACTER EDITOR   |   Part: [1-8] or [Tab]      [C] Colour      [V] Shape      [W/S] Zoom      [Left/Right] Turn      [Up/Down] Camera height");
     studio_text(dc, 18, 14, RGB(235, 242, 255), line);
 
     p = line;
-    p = puts_(p, "%s", HUMANOID_GROUP_NAMES[e->part]);
-    p = put(p, "  shape ");
-    p = puti(p, "%d", e->cfg.variant[e->part]);
-    p = put(p, "  colour ");
-    p = puti(p, "%d", e->cfg.color_idx[e->part]);
-    p = put(p, "     ");
+    p = put(p, "File:  Ctrl+O Open    Ctrl+S Save    Ctrl+Shift+S Save As    File > New character    Esc Quit           ");
     p = puts_(p, "%s", e->path[0] ? e->path : "unsaved");
     p = put(p, e->dirty ? "  *unsaved changes" : "");
-    studio_text(dc, 18, 38, RGB(165, 195, 230), line);
+    studio_text(dc, 18, 34, RGB(150, 178, 212), line);
+
+    p = line;
+    p = puts_(p, "%s", HUMANOID_GROUP_NAMES[e->part]);
+    p = put(p, "   shape ");
+    p = puti(p, "%d", e->cfg.variant[e->part]);
+    p = put(p, "   colour ");
+    p = puti(p, "%d", e->cfg.color_idx[e->part]);
+    studio_text(dc, 18, 54, RGB(190, 214, 244), line);
 
     if (e->banner_frames > 0) {
         e->banner_frames--;
-        studio_text(dc, 18, 62, RGB(110, 245, 150), e->banner);
+        studio_text(dc, 18, 78, RGB(110, 245, 150), e->banner);
     }
 }
 
@@ -154,17 +164,24 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         { STUDIO_CMD_OPEN,    "&Open character...\tCtrl+O" },
         { STUDIO_CMD_SAVE,    "&Save\tCtrl+S" },
         { STUDIO_CMD_SAVE_AS, "Save &as...\tCtrl+Shift+S" },
-        { 0, NULL },
+        STUDIO_SEP,
         { STUDIO_CMD_NEW,     "&New character" },
-        { 0, NULL },
+        STUDIO_SEP,
         { STUDIO_CMD_QUIT,    "&Quit\tEsc" },
         { 0, NULL }
     };
     studio_add_menu(&s, "&File", file_menu);
 
     /* Start from the file the name points at, so opening a project picks up where the last session
-       left the rig rather than showing a default character that is about to be overwritten. */
+       left the rig rather than showing a default character that is about to be overwritten.
+
+       cfg is seeded FIRST, on both paths. A saved rig stores the mesh and not the config that made it,
+       so there is nothing to read the proportions back out of -- but the editor still has to own a
+       config, because the first colour or shape key rebuilds the character from it. Left at what
+       static storage gives you, scale would be 0.0 for every part and that rebuild would collapse the
+       figure to a sheet instead of a body. */
     char seed[PYRE_PATH_MAX];
+    e.cfg = DEFAULT_CFG;
     snprintf(e.path, sizeof e.path, "%s", asset_path(NULL, "character.txt", seed, sizeof seed));
     if (e.path[0] && load_character_txt(e.path, &e.body, (Vec3){0,0,0}, e.turntable_yaw)) {
         e.from_file = 1;
@@ -174,11 +191,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         say(&e, "New character. Edit a part, then Ctrl+S to write it out.");
     }
 
-    KeyEdge k_part[8], k_tab, k_color, k_shape, k_esc, k_mod;
+    KeyEdge k_part[8], k_tab, k_color, k_shape, k_esc, k_open, k_save;
     memset(k_part, 0, sizeof k_part);
     memset(&k_tab, 0, sizeof k_tab); memset(&k_color, 0, sizeof k_color);
     memset(&k_shape, 0, sizeof k_shape); memset(&k_esc, 0, sizeof k_esc);
-    memset(&k_mod, 0, sizeof k_mod);
+    memset(&k_open, 0, sizeof k_open); memset(&k_save, 0, sizeof k_save);
 
     LARGE_INTEGER freq, frame_start, prev;
     QueryPerformanceFrequency(&freq);
@@ -197,15 +214,17 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
 
         if (key_pressed(&k_esc, VK_ESCAPE)) PostMessageA(s.hwnd, WM_CLOSE, 0, 0);
 
-        /* A menu pick and its accelerator are the same command, so both funnel into one place. */
+        /* A menu pick and its accelerator are the same command, so both funnel into one place. Each
+           letter needs its own edge: one KeyEdge shared by 'O' and 'S' compares the second letter
+           against the first letter's previous state, and one of them misfires every frame. */
         int command = studio_take_command();
-        if (key_pressed(&k_mod, 'O') && key_held(VK_CONTROL)) command = STUDIO_CMD_OPEN;
-        if (key_pressed(&k_mod, 'S') && key_held(VK_CONTROL)) command = key_held(VK_SHIFT) ? STUDIO_CMD_SAVE_AS : STUDIO_CMD_SAVE;
+        if (key_pressed(&k_open, 'O') && key_held(VK_CONTROL)) command = STUDIO_CMD_OPEN;
+        if (key_pressed(&k_save, 'S') && key_held(VK_CONTROL)) command = key_held(VK_SHIFT) ? STUDIO_CMD_SAVE_AS : STUDIO_CMD_SAVE;
 
         switch (command) {
-            case STUDIO_CMD_OPEN:    open_rig(&e, s.hwnd); k_mod.was_down = 1; break;
-            case STUDIO_CMD_SAVE:    save_rig(&e, s.hwnd, 0); k_mod.was_down = 1; break;
-            case STUDIO_CMD_SAVE_AS: save_rig(&e, s.hwnd, 1); k_mod.was_down = 1; break;
+            case STUDIO_CMD_OPEN:    open_rig(&e, s.hwnd); k_open.was_down = 1; break;
+            case STUDIO_CMD_SAVE:    save_rig(&e, s.hwnd, 0); k_save.was_down = 1; break;
+            case STUDIO_CMD_SAVE_AS: save_rig(&e, s.hwnd, 1); k_save.was_down = 1; break;
             case STUDIO_CMD_NEW:     new_character(&e); say(&e, "New character."); break;
             case STUDIO_CMD_QUIT:    PostMessageA(s.hwnd, WM_CLOSE, 0, 0); break;
             default: break;
@@ -249,7 +268,11 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         if (e.cam_y < 0.1f)      e.cam_y = 0.1f;
         if (e.cam_y > 3.5f)      e.cam_y = 3.5f;
 
+        /* The gizmos read the world positions FK writes, so it has to run - and after yaw, since the
+           root rotation is part of those positions. Skipping it leaves every marker at the origin,
+           which is how a hitbox ends up drawn as a lump in the middle of the floor. */
         e.body.yaw = e.turntable_yaw;
+        mannequin_update_fk(&e.body);
 
         PvrCamera cam = studio_camera_at(e.cam_y, e.cam_dist);
         studio_stage(&cam);
@@ -259,8 +282,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         studio_gizmos(&e.body, -1);        /* no bone marker here: the mesh is the subject */
         pvr_render_frame();
 
+        studio_upload(&s);
+        draw_hud(&e, studio_hud(&s));
         studio_present(&s);
-        draw_hud(&e, s.dc);
 
         if ((++frame & 7) == 0) {
             char *p = s.title;
