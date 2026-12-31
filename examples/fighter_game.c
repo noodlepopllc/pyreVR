@@ -1,3 +1,15 @@
+/* fighter_game.c -- the reference game: a two-player 3D fighter built entirely on the pyreVR engine.
+ *
+ * It lives in examples/ rather than src/ on purpose. Everything in src/ is a tool or the engine; a game
+ * is something built ON the engine, and this is the worked example of how that is done. It includes the
+ * engine headers by bare name and relies on the build's -Isrc to find them, which is the one contract an
+ * example has to keep with the tree it sits beside.
+ *
+ * Read it as the consumer of the editors: the rig it animates comes from the same character.txt the
+ * mesh editor writes, and its attacks come from the same anim_clip.txt the timeline editor writes. With
+ * no assets present it still runs, falling back to a built-in fighter, a three-key jab, and a courtyard.
+ */
+
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <stdio.h>

@@ -12,7 +12,8 @@ Inspired by **Sega Model 1 (*Virtua Fighter*)** flat-shaded polygon aesthetics a
 ```
 pyreVR/
 ├── build.sh          Build script. Run from this folder:  ./build.sh
-├── src/              All C sources and headers
+├── src/              The engine and the editors/tools (C sources and headers)
+├── examples/         Games built on the engine (they include src/ headers via -Isrc)
 ├── documents/        Authoring reference documentation
 ├── bin/              Compiled executables (created by build.sh, git-ignored)
 ├── tcc/              Vendored TinyCC toolchain (git-ignored)
@@ -44,7 +45,7 @@ before.
 | **`src/anim_editor.c`** | **Keyframe and timing editor.** Visual timeline + acceleration curve editor with switchable 8- or 16-slot tracks (`R`), posing clamped by the opened rig's joint limits. |
 | **`src/studio_host.h`** | The plumbing both editors share: window, double-buffered GDI DIB (`BitBlt`), menu and file dialogs, frame pacer at `PVR_TARGET_FPS` (30 by default, set in `pvr_engine.h`), camera, stage, pedestal, gizmos, text. |
 | **`src/pick_file.h`** | The standard Windows Open / Save As dialog. |
-| **`src/fighter_game.c`** | **Playable Demo Game.** Loads `character.txt` / `anim_clip.txt` / `level.txt` (falling back to the built-in mesh, a 3-key jab clip, and a default courtyard), and layers hit-stop, knockback, pushbox separation, block states, voxel gravity, jumping, ledge step-up, and a sparring AI on top of the engine. |
+| **`examples/fighter_game.c`** | **Example game — the first game's starting point.** Lives in `examples/` because it is built *on* the engine rather than being part of it; it includes the engine headers by bare name and relies on the build's `-Isrc`. Loads `character.txt` / `anim_clip.txt` / `level.txt` (falling back to the built-in mesh, a 3-key jab clip, and a default courtyard), and layers hit-stop, knockback, pushbox separation, block states, voxel gravity, jumping, ledge step-up, and a sparring AI on top of the engine. |
 | **`src/voxel_editor.c`** | **Win32 Voxel Block Builder.** Place and erase blocks in a live 3D viewport, scale the preview dummy, load arena presets, and save/load `level.txt` for use by `fighter_game.exe`. |
 | **`src/pyre_vm.h`** | **Scripting Core.** Tokenizer, integer data stack, arity-checked word dispatch. Knows nothing about voxels or meshes: words reach their state through an opaque `ctx`, so a new domain is a new word table, never an edit here. |
 | **`src/pyre_run.c`** | **Console Script Runner.** Runs a level build script with no window, decides what the frames it produces become, and exits nonzero when an `assert-` fails. The headless front door for the same operations the GUI editors perform. |
@@ -73,7 +74,7 @@ Or invoke **TinyCC** directly:
 mkdir -p bin
 tcc/tcc.exe -O2 -Isrc src/char_editor.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/char_editor.exe
 tcc/tcc.exe -O2 -Isrc src/anim_editor.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/anim_editor.exe
-tcc/tcc.exe -O2 -Isrc src/fighter_game.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/fighter_game.exe
+tcc/tcc.exe -O2 -Isrc examples/fighter_game.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/fighter_game.exe
 tcc/tcc.exe -O2 -Isrc src/voxel_editor.c src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/voxel_editor.exe
 tcc/tcc.exe -O2 -Isrc src/anim.c       src/pvr_engine.c src/mannequin.c -o bin/anim.exe
 tcc/tcc.exe -O2 -Isrc src/anim_view.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/anim_view.exe
@@ -188,9 +189,10 @@ Pose (K1).
 
 ---
 
-## 4. Demo Game (`bin/fighter_game.exe`)
+## 4. Example Game (`bin/fighter_game.exe`)
 
-`fighter_game.c` is the reference consumer for the assets authored in the editor. On startup it tries to load
+`examples/fighter_game.c` is the engine's worked example and the starting point for the first game — the
+reference consumer for the assets authored in the editor. On startup it tries to load
 `character.txt`, `anim_clip.txt`, and `level.txt` from the working directory; if any is missing it silently
 falls back to the procedural `humanoid_data.h` mesh, a built-in 3-key jab clip, and a default courtyard arena.
 

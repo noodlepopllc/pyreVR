@@ -1,6 +1,6 @@
 #!/bin/sh
 # pyreVR build script -- run from the repo root:  sh build.sh
-# Sources live in src/, executables land in bin/.
+# Engine and tools live in src/, games in examples/, executables land in bin/.
 #
 # NOTE: the apps open their data files (character.txt, anim_clip.txt, level.txt) by bare
 # name, which the OS resolves against the CURRENT DIRECTORY, not the executable's folder.
@@ -9,6 +9,7 @@ set -e
 
 TCC=tcc/tcc.exe
 SRC=src
+EX=examples
 OUT=bin
 CFLAGS="-O2 -I$SRC"
 
@@ -17,7 +18,11 @@ mkdir -p "$OUT"
 # The studio is two windows now: one for the mesh, one for the keyframes. They share src/studio_host.h.
 $TCC $CFLAGS "$SRC/char_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/char_editor.exe"
 $TCC $CFLAGS "$SRC/anim_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/anim_editor.exe"
-$TCC $CFLAGS "$SRC/fighter_game.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
+
+# Games live in examples/, not src/. They include the engine headers by bare name, so the -I$SRC in
+# CFLAGS is what lets a source outside src/ still find pvr_engine.h and friends. Same rule as everywhere
+# else in this file: run the result from the repo root, since it opens its assets by bare name.
+$TCC $CFLAGS "$EX/fighter_game.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
 $TCC $CFLAGS "$SRC/voxel_editor.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/voxel_editor.exe"
 
 # The viewer comes in two halves over one core (src/anim_studio.h): the console one writes images and
