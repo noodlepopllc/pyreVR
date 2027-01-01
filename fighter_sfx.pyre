@@ -1,0 +1,132 @@
+\ fighter_sfx.pyre -- the whole sound bank for the fighter game, in the same language a level
+\ is written in. Every sting is one score; `score-next` closes one and opens the next, so this
+\ file IS the game's sound, editable without recompiling.
+\
+\ The section order below is examples/fighter/fighter_sfx.h's enum, and the closing
+\ `scores 13 assert-eq` is what keeps script and game in step -- the same trick town.txt
+\ plays with its cell count. From the shell:
+\
+\     bin/pyre_run.exe fighter_sfx.pyre                   (just the checks)
+\     bin/pyre_run.exe fighter_sfx.pyre --wav bank.wav    (audition reel, one sting per gap)
+\     bin/pyre_run.exe fighter_sfx.pyre --wav-dir assets/sfx   (the game's sounds: NN.wav each)
+\
+\ Edit a sting, re-run the --wav-dir line, and the next fighter run hears it. Nothing
+\ recompiles: the wavs in assets/sfx are the game's sound, and this file is their source.
+\
+\     0 start    the match begins        7 hit      a hitbox connects
+\     1 select   a card is confirmed     8 block    ... and was guarded
+\     2 round    the round card          9 ko       K.O. or ring-out
+\     3 fight    the card says FIGHT!   10 timeup   the clock ran out
+\     4 jump     leaving the ground     11 win      the match is won
+\     5 land     meeting the ground     12 lose     the match is lost
+\     6 attack   a swing starts
+\
+\ Each sting starts at t = 0: the game places it in time, the script only says what it sounds
+\ like. Square carries a tune, noise carries an impact, and a slide -- hz gliding to hz_to --
+\ is the whole trick behind jumps and explosions.
+
+0 CONSTANT A
+1 CONSTANT B
+
+\ --- 0 start: the two bright blips of a coin dropping
+1 30 300 40 adsr
+300 gain
+0 30  A 988  square note
+30 40 A 1319 square note
+score-next
+
+\ --- 1 select: a card confirmed; one short, dry pip
+1 60 200 30 adsr
+250 gain
+0 40  A 660  square note
+score-next
+
+\ --- 2 round: three rising steps, the third held -- small, triumphant, over before the timer starts
+5 80 500 80 adsr
+300 gain
+0   110 A 523 square note
+110 110 A 659 square note
+220 220 A 784 square note
+score-next
+
+\ --- 3 fight: the card turns. One rising sweep so it climbs, a hat so it lands
+1 120 400 60 adsr
+320 gain
+0 260 A 300 1200 sawtooth slide
+150 gain
+0 30  B 14000 noise note
+score-next
+
+\ --- 4 jump: the same rising square wave every arcade platformer used
+1 200 250 40 adsr
+280 gain
+0 240 A 280 880 square slide
+score-next
+
+\ --- 5 land: a dull thud, low and fast -- triangle because it needs no harmonics
+2 90 100 60 adsr
+350 gain
+0 90  A 110 45 triangle slide
+score-next
+
+\ --- 6 attack: a swing is air moving past, so noise first and a faint whistle under it
+1 50 100 20 adsr
+180 gain
+0 70  A 5000 900 noise slide
+140 gain
+0 60  B 900 300 sawtooth slide
+score-next
+
+\ --- 7 hit: a crack over a thump, the two sounds every punch in history has been made of
+1 60 150 40 adsr
+400 gain
+0 70  A 200 60 square slide
+220 gain
+0 60  B 9000 2000 noise slide
+score-next
+
+\ --- 8 block: a shield ring -- two close, high squares beating against each other
+1 40 100 30 adsr
+240 gain
+0  35 A 1750 square note
+12 40 A 1980 square note
+120 gain
+0  20 B 6000 noise note
+score-next
+
+\ --- 9 ko: the explosion, the long one -- noise falling over a low sawtooth rumble
+4 300 250 120 adsr
+420 gain
+0 500 A 8000 150 noise slide
+300 gain
+60 550 B 75 34 sawtooth slide
+score-next
+
+\ --- 10 timeup: two flat buzzers, the least pleasant thing the chip can do on purpose
+2 100 600 60 adsr
+320 gain
+0   150 A 587 square note
+170 350 A 415 sawtooth note
+score-next
+
+\ --- 11 win: a rising fanfare over a held low note, four beats of it
+8 120 600 100 adsr
+320 gain
+0   120 A 523  square note
+120 120 A 659  square note
+240 120 A 784  square note
+360 350 A 1047 square note
+220 gain
+0   480 B 65   sawtooth note
+score-next
+
+\ --- 12 lose: the same shape as the fanfare, falling, sawtooth because it should sag
+10 150 500 150 adsr
+280 gain
+0   200 A 392 sawtooth note
+200 200 A 349 sawtooth note
+400 400 A 294 sawtooth note
+
+\ the bank's shape is the test: 13 stings, and the last one still inside one and a half seconds
+scores 13 assert-eq
+score-ms 1500 assert-le

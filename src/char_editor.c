@@ -5,7 +5,7 @@
  * half it belonged to, and each window can show only the file it is editing. The other half is
  * anim_editor.c.
  *
- * Everything here compiles down to a `character.txt`: part colours and shape variants go into a
+ * Everything here compiles down to a `character.char`: part colours and shape variants go into a
  * HumanoidConfig, the config is built into a skinned mesh, and the mesh is what gets written. Which has
  * one consequence worth knowing -- the file records the rig, not the config, so opening a saved rig
  * shows a character you cannot re-tint without rebuilding it procedurally. The banner says so, because
@@ -80,13 +80,13 @@ static void tint_notice(Editor *e) {
     }
 }
 
-static const char *TXT_FILTER = "pyreVR characters\0*.txt\0All files\0*.*\0";
+static const char *RIG_FILTER = "pyreVR characters\0*.char\0All files\0*.*\0";
 
 static void open_rig(Editor *e, HWND hwnd) {
     char chosen[PYRE_PATH_MAX], msg[PYRE_PATH_MAX + 64];
     snprintf(chosen, sizeof chosen, "%s", e->path);
 
-    if (!pick_file_open(hwnd, "Open character", TXT_FILTER, chosen, sizeof chosen)) {
+    if (!pick_file_open(hwnd, "Open character", RIG_FILTER, chosen, sizeof chosen)) {
         if (pick_error()[0]) say(e, pick_error());    /* a cancel is not an error, so it stays quiet */
         return;
     }
@@ -107,7 +107,7 @@ static void save_rig(Editor *e, HWND hwnd, int ask_where) {
     snprintf(chosen, sizeof chosen, "%s", e->path);
 
     if (ask_where || !e->path[0]) {
-        if (!pick_file_save(hwnd, "Save character", TXT_FILTER, "txt", chosen, sizeof chosen)) {
+        if (!pick_file_save(hwnd, "Save character", RIG_FILTER, "char", chosen, sizeof chosen)) {
             if (pick_error()[0]) say(e, pick_error());
             return;
         }
@@ -182,7 +182,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
        figure to a sheet instead of a body. */
     char seed[PYRE_PATH_MAX];
     e.cfg = DEFAULT_CFG;
-    snprintf(e.path, sizeof e.path, "%s", asset_path(NULL, "character.txt", seed, sizeof seed));
+    snprintf(e.path, sizeof e.path, "%s", asset_path(NULL, "character.char", seed, sizeof seed));
     if (e.path[0] && load_character_txt(e.path, &e.body, (Vec3){0,0,0}, e.turntable_yaw)) {
         e.from_file = 1;
         say(&e, "Opened a saved rig. Colour and shape changes rebuild it procedurally from the defaults.");

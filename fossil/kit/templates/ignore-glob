@@ -1,0 +1,64 @@
+# What fossil must not see. Keep the matching .gitignore in step with this file: if one system
+# ignores a path and the other does not, that system's status output lies.
+#
+# SYSTEM LEVEL ONLY. Tooling noise, machine state, and the other VCS. Anything the project itself
+# produces is decided case by case at commit time, not by a rule here.
+#
+# Two verified quirks of fossil 2.28 ignore-glob:
+#   - There is no negation. Lines starting with "!" are inert (probed: "*.png" plus
+#     "!some/dir/shot.png" still ignores the file). So never write a blanket extension rule like
+#     "*.png" - it locks out content you might want, e.g. a docs screenshot, with no way back.
+#   - A single "dir/*" line is not reliably enough: fossil kept listing files two levels down.
+#     Ignore a tree with all three lines - bare name, "/*", "/**".
+
+# version control metadata for the other system
+.git
+.git/*
+.git/**
+
+# our own tool and database (fossil/kit/ IS versioned - the kit needs history too)
+fossil/fossil.exe
+fossil/*.fossil
+fossil/*.fossil-journal
+fossil/*.fossil-wal
+fossil/*.tar.gz
+
+# interpreters, installed packages, weights downloaded to this machine
+.venv
+.venv/*
+.venv/**
+venv
+venv/*
+venv/**
+node_modules
+node_modules/*
+node_modules/**
+models
+models/*
+models/**
+
+# caches, scratch, logs, locks, local databases, editor state
+__pycache__
+__pycache__/*
+__pycache__/**
+# scratch the tools write under files/tmp
+files/tmp
+files/tmp/*
+files/tmp/**
+.pytest_cache
+.pytest_cache/*
+**/.pytest_cache/**
+.vscode
+.vscode/*
+.vscode/**
+*.pyc
+*.tmp
+*.log
+*.lock
+*.db
+*.db-*
+_FOSSIL_
+_FOSSIL_/*
+
+# fossil overwrite backups created when an update overwrites an unmanaged file
+*-original

@@ -1,0 +1,97 @@
+# jingle.pyre -- a chip tune and the menu SFX set, built with the audio word table.
+# Render it with:  bin/pyre_run.exe jingle.pyre --wav jingle.wav
+#
+# Units follow the word table: times are milliseconds, pitches hertz (midi-hz converts a MIDI
+# note), gains and the sustain level are 0..1000. The five generator names -- sine, square,
+# sawtooth, triangle, noise -- are bound by the table, so `--words` doubles as the reference.
+# `adsr` and `gain` set the sound that FOLLOWING notes capture, which makes the sections below
+# read like an arrangement: pick the instrument, write its notes.
+
+0 CONSTANT LEAD   1 CONSTANT HARM   2 CONSTANT BASS   3 CONSTANT DRUM
+
+# --- coin: two square blips, the arcade answer to a doorbell -------------------
+1 30 300 40 adsr
+450 gain
+0   60  LEAD 988  square note
+90  130 LEAD 1319 square note
+
+# --- jump and laser: the two directions a glide can go -------------------------
+3 60 500 60 adsr
+400 gain
+350 240 HARM 280 880  square   slide
+600 350 HARM 1400 120 sawtooth slide
+
+# --- explosion: noise closing down over a sawtooth rumble ----------------------
+2 250 100 250 adsr
+650 gain
+900 800 DRUM 8000 150 noise slide
+2 260 100 300 adsr
+400 gain
+900 550 BASS 75 34 sawtooth slide
+
+# --- the tune: C G Am F, bass and pad from beat 3, lead and hats from beat 5 ---
+
+# bass: the roots, one per bar, triangle with a fast pluck
+6 180 500 100 adsr
+450 gain
+1500 1900 BASS 36 midi-hz triangle note
+3500 1900 BASS 43 midi-hz triangle note
+5500 1900 BASS 45 midi-hz triangle note
+7500 1900 BASS 41 midi-hz triangle note
+
+# pad: the chord third under each root, quiet, slow, sawtooth
+250 300 800 400 adsr
+140 gain
+1500 1900 HARM 64 midi-hz sawtooth note
+3500 1900 HARM 59 midi-hz sawtooth note
+5500 1900 HARM 60 midi-hz sawtooth note
+7500 1900 HARM 57 midi-hz sawtooth note
+
+# lead: quarter notes walking each chord, square, the loudest voice as it should be
+3 60 550 40 adsr
+300 gain
+2500  480 LEAD 76 midi-hz square note
+3000  480 LEAD 79 midi-hz square note
+3500  480 LEAD 83 midi-hz square note
+4000  480 LEAD 79 midi-hz square note
+4500  480 LEAD 74 midi-hz square note
+5000  480 LEAD 79 midi-hz square note
+5500  480 LEAD 83 midi-hz square note
+6000  480 LEAD 79 midi-hz square note
+6500  480 LEAD 76 midi-hz square note
+7000  480 LEAD 81 midi-hz square note
+7500  480 LEAD 84 midi-hz square note
+8000  480 LEAD 81 midi-hz square note
+8500  480 LEAD 77 midi-hz square note
+9000  480 LEAD 81 midi-hz square note
+9500  480 LEAD 84 midi-hz square note
+10000 480 LEAD 77 midi-hz square note
+
+# hats: the noise clock, ticking on every lead note
+1 25 0 20 adsr
+90 gain
+2500  25 DRUM 14000 noise note
+3000  25 DRUM 14000 noise note
+3500  25 DRUM 14000 noise note
+4000  25 DRUM 14000 noise note
+4500  25 DRUM 14000 noise note
+5000  25 DRUM 14000 noise note
+5500  25 DRUM 14000 noise note
+6000  25 DRUM 14000 noise note
+6500  25 DRUM 14000 noise note
+7000  25 DRUM 14000 noise note
+7500  25 DRUM 14000 noise note
+8000  25 DRUM 14000 noise note
+8500  25 DRUM 14000 noise note
+9000  25 DRUM 14000 noise note
+9500  25 DRUM 14000 noise note
+10000 25 DRUM 14000 noise note
+
+# the last note, held: everything resolves on a high E
+3 60 550 400 adsr
+300 gain
+10500 1400 LEAD 88 midi-hz square note
+
+# the script is also a test: 47 notes, and nothing runs past 12 s
+notes 47 assert-eq
+score-ms 12000 assert-le

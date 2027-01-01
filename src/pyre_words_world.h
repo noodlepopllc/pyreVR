@@ -1,7 +1,7 @@
 #ifndef PYRE_WORDS_WORLD_H
 #define PYRE_WORDS_WORLD_H
 
-/* pyre_words_world.h -- the level-authoring word table: voxels, stairs, camera, render, asserts.
+/* pyre_words_world.h -- the level-authoring word table: voxels, props, stairs, camera, render, asserts.
  *
  * This is the half that knows what a voxel is; pyre_vm.h knows nothing. Every word is a thin
  * wrapper: take the script's arguments, convert, call the SAME C function the editor's buttons
@@ -11,7 +11,7 @@
  *
  * UNITS, declared in each signature and never mixed inside one word:
  *   grid cells -- words that address the block grid
- *   millimetres, milliradians -- words that address world space (camera now, mesh placement later)
+ *   millimetres, milliradians -- words that address world space (camera, props and their places)
  * Keeping the two namespaces apart is what lets the language stay integer-only permanently,
  * including in a future per-frame hook where dt would arrive in ms and angles in mrad.
  *
@@ -22,6 +22,7 @@
 
 #include "pyre_vm.h"
 #include "voxel_world.h"
+#include "prop_mesh.h"
 #include "pvr_engine.h"
 
 /* A finished frame: the engine's own pixel array, top-down, plus which `render` produced it. The
@@ -33,10 +34,14 @@ typedef int (*PyreFrameFn)(const uint32_t *pixels, int w, int h, int frame_index
 
 typedef struct {
     VoxelWorld world;
-    int   frames;                  /* how many frames have been handed to the sink */
-    int   render_tris;             /* triangles in the most recent render, for --stats */
-    PyreFrameFn on_frame;          /* NULL = frames are produced and dropped */
+    PropWorld  props;                /* grouped mesh objects, beside the grid and in the same frame */
+    int   frames;                    /* how many frames have been handed to the sink */
+    int   render_tris;               /* triangles in the most recent render, for --stats */
+    int   prop_tris;                 /* ... of which came from props */
+    PyreFrameFn on_frame;            /* NULL = frames are produced and dropped */
     void      *frame_user;
+    PropDef  scratch;                /* the group being authored, until `prop "name"` commits it */
+    int   in_group;
 } PyreWorld;
 
 static PyreWorld *pw_of(PyreVm *vm) { return (PyreWorld *)vm->ctx; }
@@ -69,6 +74,11 @@ static long py_count_cells(const VoxelWorld *w) {
 /* ---------------- voxels ---------------- */
 
 static int w_clear(PyreVm *vm) { voxel_world_init(&pw_of(vm)->world, 1.0f); return 1; }
+
+/* The level half of clearing, for `new "x.world"`: an empty level with the props still in it. A
+   script that defines a table and then creates the file it will write should not lose the table,
+   because `new` was asked about the level and not about the run. */
+static int w_clear_level(PyreVm *vm) { voxel_grid_reset(&pw_of(vm)->world); return 1; }
 
 static int w_set(PyreVm *vm) {
     const long *a = py_args(vm, 4);
@@ -189,6 +199,9 @@ static int do_render(PyreVm *vm, int deliver) {
        begun before set_camera draws nothing at all while still reporting triangles. */
     pvr_begin_frame();
     voxel_world_draw(&pw->world);
+    int before_props = pvr_get_tri_count();
+    prop_world_draw(&pw->props);
+    pw->prop_tris = pvr_get_tri_count() - before_props;
     pvr_render_frame();
     pw->render_tris = pvr_get_tri_count();
 
@@ -213,30 +226,147 @@ static int w_tris(PyreVm *vm) {
     return py_push(vm, pw_of(vm)->render_tris);
 }
 
-/* ---------------- assertions: what turns a build script into a test ---------------- */
+/* ---------------- props: grouped mesh objects ---------------- */
 
-static int w_show(PyreVm *vm) { printf("  line %d: %ld\n", vm->line, *py_args(vm, 1)); return 1; }
-
-static int w_assert_eq(PyreVm *vm) {
-    const long *a = py_args(vm, 2);
-    if (a[0] == a[1]) return 1;
-    vm->failed = 1;
-    snprintf(vm->error, sizeof(vm->error), "assert-eq failed: %ld != %ld (at line %d)", a[0], a[1], vm->line);
-    return 0;
+/* A group is a template being written. Opening one is the same act as `clear` is for a level --
+   it starts a document -- so `group` twice without a `prop` in between is a script that forgot
+   what it was building, and saying so beats keeping the first half of two chairs. */
+static int w_group(PyreVm *vm) {
+    PyreWorld *pw = pw_of(vm);
+    if (pw->in_group && pw->scratch.vert_count)
+        { py_err(vm, "a group is already open and has boxes in it -- finish it with prop \"name\""); return 0; }
+    memset(&pw->scratch, 0, sizeof pw->scratch);
+    pw->in_group = 1;
+    return 1;
 }
 
-/* Reads as the claim: "count 4000 assert-le" is "count is at most 4000". */
-static int w_assert_le(PyreVm *vm) {
-    const long *a = py_args(vm, 2);
-    if (a[0] <= a[1]) return 1;
-    vm->failed = 1;
-    snprintf(vm->error, sizeof(vm->error),
-             "assert-le failed: %ld exceeds the stated limit %ld (at line %d)", a[0], a[1], vm->line);
-    return 0;
+/* A prop's colour is either one of the level's eight materials -- which is what makes a table
+   built from the same timber as the walls it stands against -- or an explicit $RRGGBB for the
+   times a prop wants a colour the level's eight do not cover. Encoded into one int so a vertex
+   carries it in a single field; see prop_mesh.h. */
+static long w_prop_colour(PyreVm *vm, long v) {
+    if (v == 0) { py_err(vm, "a prop's colour cannot be air -- name a material 1..8 or $RRGGBB"); return -1; }
+    if (v > 0 && v < VX_PALETTE_COUNT) return 0x1000000 | v;
+    if (v > 0 && v <= 0xFFFFFF) return (int)(v & 0xFFFFFF);
+    py_err_v(vm, "a prop's colour is a material 1..8 or an explicit $RRGGBB", v);
+    return -1;
 }
+
+/* Local millimetres, corners in any order, and the extents bounded rather than clipped: a prop
+   that spans a kilometre is a script that wrote metres where it meant millimetres. */
+static int w_prop_box(PyreVm *vm) {
+    PyreWorld *pw = pw_of(vm);
+    if (!pw->in_group) { py_err(vm, "add-box builds a prop -- open the group first"); return 0; }
+    const long *a = py_args(vm, 7);
+    for (int i = 0; i < 6; i++) {
+        long lo = (i % 2) ? 100000 : 1000000;
+        if (a[i] < -lo || a[i] > lo) { py_err_v(vm, "add-box: a template's own millimetres must stay within its bounds", a[i]); return 0; }
+    }
+    long col = w_prop_colour(vm, a[6]);
+    if (col < 0) return 0;
+    if (!prop_add_box(&pw->scratch, (int)a[0], (int)a[1], (int)a[2], (int)a[3], (int)a[4], (int)a[5], (int)col)) {
+        py_err(vm, "the prop is full -- add-box boxes must fit the template's vertex and triangle budget");
+        return 0;
+    }
+    return 1;
+}
+
+static int w_prop_add_tri(PyreVm *vm) {
+    PyreWorld *pw = pw_of(vm);
+    if (!pw->in_group) { py_err(vm, "add-tri builds a prop -- open the group first"); return 0; }
+    const long *a = py_args(vm, 10);
+    PropDef *d = &pw->scratch;
+    if (d->tri_count >= PROP_MAX_TRIS || d->vert_count + 3 > PROP_MAX_VERTS) { py_err(vm, "the prop is full"); return 0; }
+    long col = w_prop_colour(vm, a[9]);
+    if (col < 0) return 0;
+    for (int k = 0; k < 3; k++) {
+        d->v[d->vert_count] = (Vec3){ (float)a[k * 3], (float)a[k * 3 + 1], (float)a[k * 3 + 2] };
+        d->col[d->vert_count] = (int)col;
+        d->tri[d->tri_count][k] = d->vert_count;
+        d->vert_count++;
+    }
+    d->tri_count++;
+    return 1;
+}
+
+/* `prop` is asked at two moments of a script, and both answer the same question -- which prop is
+   this? -- which is why they are one word rather than two that could disagree:
+     a name, group open  -> commit the group as a template and hand back its id
+     a name, no group    -> look a template up by name, to place it more than once
+   A name already taken while a group is open is an error rather than a second template of the
+   same name, because places name templates and would not know which one they meant. Placing is
+   `place`, a different question, and the same word the timeline table gives a scheduled tense to. */
+static int prop_place(PyreVm *vm, long x_mm, long y_mm, long z_mm, long yaw_mrad, long id) {
+    PyreWorld *pw = pw_of(vm);
+    if (id < 0 || id >= pw->props.def_count) { py_err_v(vm, "place: no prop with that id is defined", id); return 0; }
+    if (pw->props.inst_count >= PROP_MAX_INST) { py_err_v(vm, "too many props placed in one level", pw->props.inst_count); return 0; }
+    PropInst *in = &pw->props.inst[pw->props.inst_count++];
+    in->def = (int)id;
+    in->x_mm = (float)x_mm; in->y_mm = (float)y_mm; in->z_mm = (float)z_mm;
+    in->yaw_mrad = (float)yaw_mrad;
+    return 1;
+}
+
+static int w_place(PyreVm *vm) {
+    const long *a = py_args(vm, 5);
+    return prop_place(vm, a[0], a[1], a[2], a[3], a[4]);
+}
+
+static int w_prop(PyreVm *vm) {
+    PyreWorld *pw = pw_of(vm);
+    const long *a = py_args(vm, 1);
+    const char *name = py_str(vm, a[0]);
+    if (!name) { py_err_v(vm, "prop: not a string literal on the stack", a[0]); return 0; }
+    if (!name[0]) { py_err(vm, "prop: the name is empty"); return 0; }
+
+    int at = prop_find(&pw->props, name);
+    if (!pw->in_group) {
+        if (at < 0) { py_err_tok(vm, "no prop of that name is defined -- group it first", name); return 0; }
+        return py_push(vm, at);
+    }
+    if (at >= 0) { py_err_tok(vm, "is defined twice -- a group named after a prop it does not replace", name); return 0; }
+    if (pw->scratch.vert_count < 1) { py_err(vm, "the group has nothing in it -- add-box first"); return 0; }
+    if (pw->props.def_count >= PROP_MAX_DEFS) { py_err_v(vm, "too many props in one level", pw->props.def_count); return 0; }
+    PropDef *d = &pw->props.def[pw->props.def_count];
+    *d = pw->scratch;
+    snprintf(d->name, PROP_NAME_MAX, "%s", name);
+    pw->in_group = 0;
+    memset(&pw->scratch, 0, sizeof pw->scratch);
+    return py_push(vm, pw->props.def_count++);
+}
+
+/* What the level holds, for an assert to pin. Both are numbers a world file's P| and PI| lines
+   will have to reproduce, and they are two words rather than one word with a selector because an
+   assert should read as a sentence: `props 3 assert-eq`, not `prop-count 0 3 assert-eq` with an
+   orphan 0 on the stack. */
+static int w_props(PyreVm *vm)   { return py_push(vm, pw_of(vm)->props.def_count); }
+static int w_placed(PyreVm *vm)  { return py_push(vm, pw_of(vm)->props.inst_count); }
+
+/* What the props cost the frame budget. Measured rather than derived from the templates, because
+   a prop placed forty times costs forty times as much as the template that describes it, and the
+   number that matters is the one the rasteriser counted. The two are not the same number: a face
+   with no area -- the top of a pot, a leaf two millimetres thick -- is accepted by the template
+   and dropped by the clipper, so `prop-tri-count` is what was authored and `prop-tris` is what
+   the frame will pay for. */
+static int w_prop_tris(PyreVm *vm) {
+    if (!do_render(vm, 0)) return 0;
+    return py_push(vm, pw_of(vm)->prop_tris);
+}
+
+static int w_prop_tri_count(PyreVm *vm) {
+    const PropWorld *p = &pw_of(vm)->props;
+    long n = 0;
+    for (int i = 0; i < p->def_count; i++) n += p->def[i].tri_count;
+    return py_push(vm, n);
+}
+
+/* show / assert-eq / assert-le used to be listed here. They moved to pyre_vm.h: they are the
+   language's own QA words, not world words, and an audio-only host has to be able to run an
+   asserting script without dragging in a voxel world. py_init registers them for every host. */
 
 static const struct { const char *name, *sig; int nargs, nrets; PyreWordFn fn; } PYRE_TABLE[] = {
     { "clear",      "( -- )",                                 0, 0, w_clear   },
+    { "clear-level","( -- )",                                 0, 0, w_clear_level },
     { "set",        "( x y z mat -- )",                       4, 0, w_set     },
     { "fill-box",   "( ax ay az bx by bz mat hollow -- )",    8, 0, w_fillbox },
     { "box",        "( ax ay az bx by bz mat -- )",           7, 0, w_box     },
@@ -246,18 +376,26 @@ static const struct { const char *name, *sig; int nargs, nrets; PyreWordFn fn; }
     { "stairs",     "( x y z dir rise mat -- )",              6, 0, w_stairs  },
     { "get",        "( x y z -- mat )",                       3, 1, w_get     },
     { "count",      "( -- cells )",                           0, 1, w_count   },
+    { "group",      "( -- )",                                 0, 0, w_group   },
+    { "add-box",    "( ax ay az bx by bz colour -- )",        7, 0, w_prop_box },
+    { "add-tri",    "( ax ay az bx by bz cx cy cz colour -- )", 10, 0, w_prop_add_tri },
+    { "prop",       "( name -- id )",                         1, 1, w_prop   },
+    { "place",      "( x_mm y_mm z_mm yaw_mrad id -- )",       5, 0, w_place  },
+    { "props",      "( -- defs )",                            0, 1, w_props   },
+    { "placed",     "( -- instances )",                       0, 1, w_placed  },
+    { "prop-tris",  "( -- tris )",                            0, 1, w_prop_tris },
+    { "prop-tri-count", "( -- tris )",                        0, 1, w_prop_tri_count },
     { "tris",       "( -- tris )",                            0, 1, w_tris    },
     { "camera",     "( x_mm y_mm z_mm yaw_mrad pitch_mrad -- )", 5, 0, w_camera },
     { "render",     "( -- )",                                 0, 0, w_render  },
-    { "show",       "( n -- )",                               1, 0, w_show    },
-    { "assert-eq",  "( a b -- )",                             2, 0, w_assert_eq },
-    { "assert-le",  "( n limit -- )",                         2, 0, w_assert_le },
 };
 
 static void py_reg_world(PyreVm *vm, PyreWorld *pw) {
     py_init(vm);
     voxel_world_init(&pw->world, 1.0f);   /* the palette lives in the world, so this is required,
                                              not just a zero: a zeroed palette renders black */
+    prop_world_reset(&pw->props);         /* ... and so do the props' colours, same palette */
+    pw->in_group = 0;
     vm->ctx = pw;
     for (int i = 0; i < (int)(sizeof(PYRE_TABLE) / sizeof(PYRE_TABLE[0])); i++)
         py_reg(vm, PYRE_TABLE[i].name, PYRE_TABLE[i].sig,

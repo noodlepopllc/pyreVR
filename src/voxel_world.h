@@ -285,7 +285,7 @@ static void voxel_world_draw(const VoxelWorld *vw) {
     }
 }
 
-/* Save non-empty voxels to pipe-delimited level.txt */
+/* Save non-empty voxels to a .level world file, pipe-delimited -- the one writer of the format */
 static int save_voxel_level_txt(const char *path, const VoxelWorld *vw) {
     FILE *f = fopen(path, "w");
     if (!f) return 0;
@@ -303,7 +303,7 @@ static int save_voxel_level_txt(const char *path, const VoxelWorld *vw) {
     return 1;
 }
 
-/* Load voxel level from level.txt */
+/* Load a voxel level from a .world file written above (or by a script's `save`) */
 static int load_voxel_level_txt(const char *path, VoxelWorld *vw) {
     FILE *f = fopen(path, "r");
     if (!f) return 0;

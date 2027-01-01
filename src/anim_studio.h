@@ -48,7 +48,7 @@ typedef struct {
     TimelineKey keys[MAX_TIMELINE_KEYS];
     int         key_count;
     float       cycle;          /* loop length in seconds, always > 0 */
-    int         built_in;       /* 1 when character.txt was absent and the default mesh was used */
+    int         built_in;       /* 1 when the .char rig was absent and the default mesh was used */
     char        char_path[PYRE_PATH_MAX];
     char        clip_path[PYRE_PATH_MAX];
 } AnimDoc;
@@ -75,8 +75,8 @@ static int anim_doc_open(AnimDoc *d, const char *char_override, const char *clip
     /* asset_path's return value is the path; its buffer is only written when PYRE_DATA is set. Keep
        the return value, or the default becomes the empty string rather than the file in the CWD. */
     char bc[PYRE_PATH_MAX], bk[PYRE_PATH_MAX];
-    snprintf(d->char_path, sizeof d->char_path, "%s", asset_path(char_override, "character.txt", bc, sizeof bc));
-    snprintf(d->clip_path, sizeof d->clip_path, "%s", asset_path(clip_override, "anim_clip.txt", bk, sizeof bk));
+    snprintf(d->char_path, sizeof d->char_path, "%s", asset_path(char_override, "character.char", bc, sizeof bc));
+    snprintf(d->clip_path, sizeof d->clip_path, "%s", asset_path(clip_override, "anim_clip.anim", bk, sizeof bk));
 
     if (!load_character_txt(d->char_path, &d->body, (Vec3){0, 0, 0}, 0.0f)) {
         /* No character yet is normal on a fresh checkout, and a clip rendered against the built-in

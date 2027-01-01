@@ -68,7 +68,7 @@ static char g_pick_error[160] = "";
 static const char *pick_error(void) { return g_pick_error; }
 
 /* `filter` is the double-null-separated pair list Windows expects, e.g.
-   "Character rigs\0*.txt\0All files\0*.*\0". */
+   "Character rigs\0*.char\0All files\0*.*\0". */
 static int pick_file_dialog(HWND owner, int save, const char *title, const char *filter,
                             const char *def_ext, char *path, size_t cap) {
     static HMODULE comdlg = NULL;

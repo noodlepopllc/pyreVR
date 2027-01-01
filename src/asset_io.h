@@ -148,9 +148,13 @@ static int load_timeline_txt_n(const char *path, TimelineKey *keys, int *out_cou
     if (max_keys > MAX_TIMELINE_KEYS) max_keys = MAX_TIMELINE_KEYS;
     if (max_keys < 1) max_keys = 1;
 
-    int count = 0;
+    int count = 0, saw_header = 0;
     char line[1024];
     while (fgets(line, sizeof(line), f) && count < max_keys) {
+        /* The header line identifies the format; a file that has it and no keyframes is a
+           valid EMPTY clip -- a clip an editor or `new` just created -- not a failed load.
+           Success therefore means "this is a clip file", not "this clip has keys". */
+        if (line[0] == '#' && strstr(line, "Timeline Clip")) saw_header = 1;
         if (line[0] != 'K' || line[1] != '|') continue;
 
         TimelineKey tk;
@@ -202,8 +206,10 @@ static int load_timeline_txt_n(const char *path, TimelineKey *keys, int *out_cou
     }
 
     fclose(f);
-    if (count > 0) *out_count = count;
-    return (count > 0);
+    /* A keyframe file either announces itself with the header or carries keys; a plain text
+       file with neither is not a clip, which is what the old "count > 0" was approximating. */
+    *out_count = count;
+    return saw_header || count > 0;
 }
 
 /* Convenience: fill the whole array capacity. */

@@ -1,7 +1,7 @@
 /* anim.c -- the animation image tool: what a clip looks like, as a file. Console only, no window.
  *
  * This is the half of the toolchain meant for a machine. It renders the same poses the engine plays
- * and writes them as PCX or BMP, so an AI can edit an anim_clip.txt, ask for pictures, look at them,
+ * and writes them as PCX or BMP, so an AI can edit an anim_clip.anim, ask for pictures, look at them,
  * and edit again, without anyone opening an editor. `anim_view.exe` is the same core behind a window
  * for when a person wants to watch the thing instead.
  *
@@ -28,7 +28,7 @@
    printf mishandles, and the program name repeated seven times buys nothing, so the binary is called
    `anim` here the way it always is on disk. */
 static void usage(const char *argv0) {
-    fprintf(stderr, "usage: %s sheet [-k|-s] [-n N] [--yaw DEG] [character.txt] [anim_clip.txt] [out.pcx]\n", argv0);
+    fprintf(stderr, "usage: %s sheet [-k|-s] [-n N] [--yaw DEG] [character.char] [anim_clip.anim] [out.pcx]\n", argv0);
     fputs("       anim frame  (--key K | --time T) [--yaw DEG] [out.pcx]\n"
           "       anim frames [-n N] [--from T] [--step DT] [--out f_%d.pcx]\n"
           "       anim poses\n"

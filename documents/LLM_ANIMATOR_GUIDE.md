@@ -1,6 +1,6 @@
 # pyreVR LLM Animation & Contact-Sheet Guide
 
-You are authoring keyframe animations in **`anim_clip.txt`** for a 16-bone 3D humanoid mannequin (`pyreVR`). After editing `anim_clip.txt`, render a contact sheet with the headless tool (`bin/anim.exe sheet`, run from the repo root) and refine iteratively.
+You are authoring keyframe animations in **`anim_clip.anim`** for a 16-bone 3D humanoid mannequin (`pyreVR`). After editing `anim_clip.anim`, render a contact sheet with the headless tool (`bin/anim.exe sheet`, run from the repo root) and refine iteratively.
 
 The renderer has **two modes**, and you should use both, because they answer different questions:
 
@@ -9,7 +9,7 @@ The renderer has **two modes**, and you should use both, because they answer dif
 ./bin/anim.exe sheet -s -n 8            # SAMPLES: the motion it plays
 ```
 
-No paths are needed when you run from the folder holding `character.txt` and `anim_clip.txt`. To work
+No paths are needed when you run from the folder holding `character.char` and `anim_clip.anim`. To work
 on a project somewhere else, set `PYRE_DATA` instead of passing arguments — it redirects the inputs
 *and* the sheet it writes:
 
@@ -17,7 +17,7 @@ on a project somewhere else, set `PYRE_DATA` instead of passing arguments — it
 PYRE_DATA=../projects/hero_07 ./bin/anim.exe sheet -k   # reads that folder, writes sheet there
 ```
 
-Passing `character.txt anim_clip.txt out.pcx` positionally still works and overrides the variable.
+Passing `character.char anim_clip.anim out.pcx` positionally still works and overrides the variable.
 Output is PCX, which is ~80x smaller than the BMP this tool used to write and is what the engine
 stores; name the output `*.bmp` if you want the other one. Two more commands cost nothing and answer
 questions a sheet cannot: `anim poses` prints the keyframes as text, which is the fastest way to see
@@ -52,7 +52,7 @@ Every cell is the same **3/4 view (`yaw = +36 deg`)**, chosen to reveal stride l
 
 ---
 
-## 2. `anim_clip.txt` Line Format (Pipe-Delimited)
+## 2. `anim_clip.anim` Line Format (Pipe-Delimited)
 
 Each keyframe is a single line starting with `K|` containing **24 pipe-separated fields** (`K` counts as field 1):
 
@@ -109,7 +109,7 @@ All angles are in **radians** (`1.57 rad` is 90 degrees, `0.52 rad` is 30 degree
 
 > **Out-of-range angles are clamped silently. They never raise an error.** Any angle outside the range above is pulled to the nearest limit the moment the pose is applied, while the `K|` line on disk still shows the number you wrote. A `L_Elbow` `rx` of `-3.000` renders as `-2.450` with no warning and no trace in the file. When a limb looks stuck, bent the wrong way, or refuses to reach where you put it, suspect a limit violation before suspecting the renderer.
 >
-> These values are the defaults compiled into `humanoid_data.h`. They are also stored per character in fields 10-16 of the `B|` lines in `character.txt`, so a character loaded from file can differ from this table.
+> These values are the defaults compiled into `humanoid_data.h`. They are also stored per character in fields 10-16 of the `B|` lines in `character.char`, so a character loaded from file can differ from this table.
 
 ---
 

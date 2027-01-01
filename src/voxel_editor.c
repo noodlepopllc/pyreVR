@@ -105,7 +105,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
 
     RECT r = {0, 0, PVR_WIDTH, PVR_HEIGHT};
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    HWND hwnd = CreateWindowA("PVR_VOXEL_ED", "pyreVR 3D Voxel Block Builder (level.txt)",
+    HWND hwnd = CreateWindowA("PVR_VOXEL_ED", "pyreVR 3D Voxel Block Builder (level.world)",
                               WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                               CW_USEDEFAULT, CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
@@ -138,9 +138,9 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
 
     /* Load scale dummy so you can judge doorway & jump heights (~2 blocks tall) */
     char char_path[PYRE_PATH_MAX], level_path[PYRE_PATH_MAX];
-    char path_msg[PYRE_PATH_MAX + 64];
-    asset_path(NULL, "character.txt", char_path,  sizeof char_path);
-    asset_path(NULL, "level.txt",     level_path, sizeof level_path);
+    char path_msg[PYRE_PATH_MAX + 64], seed[PYRE_PATH_MAX];
+    snprintf(char_path,  sizeof char_path,  "%s", asset_path(NULL, "character.char", seed, sizeof seed));
+    snprintf(level_path, sizeof level_path, "%s", asset_path(NULL, "level.world",    seed, sizeof seed));
 
     Mannequin dummy;
     if (!load_character_txt(char_path, &dummy, (Vec3){0,0,0}, 0.0f)) {
@@ -265,14 +265,14 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         if (cur_o && !prev_o) {
             if (shift) {
                 if (load_voxel_level_txt(level_path, &world)) {
-                    banner_msg = "Loaded level.txt!";
+                    banner_msg = "Loaded the level!";
                 } else {
                     sprintf(path_msg, "Error: %s not found", level_path);
                     banner_msg = path_msg;
                 }
             } else {
                 save_voxel_level_txt(level_path, &world);
-                banner_msg = "Saved level.txt!";
+                banner_msg = "Saved the level!";
             }
             banner_timer = 45;
         }
@@ -321,7 +321,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
         TextOutA(mem_dc, 18, 14, hud, (int)strlen(hud));
 
         SetTextColor(mem_dc, RGB(165, 195, 230));
-        const char *c1 = "[WASD/QE] Move Cursor   [Space] Place Block   [X / Backspace] Erase   [V] Scale Dummy   [1/2/3] Presets   [O / Shift+O] Save/Load level.txt";
+        const char *c1 = "[WASD/QE] Move Cursor   [Space] Place Block   [X / Backspace] Erase   [V] Scale Dummy   [1/2/3] Presets   [O / Shift+O] Save/Load the level";
         TextOutA(mem_dc, 18, 38, c1, (int)strlen(c1));
 
         /* Box fill spans two corners so a wall, tower or room takes two keystrokes instead of

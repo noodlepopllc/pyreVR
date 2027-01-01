@@ -1,0 +1,38 @@
+# formats.pyre -- the three document formats, entered from the language.
+#
+# `new` creates a file of a format, `load` reads one back, `save` writes the current state out;
+# the path is a quoted string and its EXTENSION is the format -- .world levels, .char rigs,
+# .anim clips. Run from the repo root. Everything this script claims, it asserts; exit 0 is the
+# claim being true.
+#
+#   bin/pyre_run.exe formats.pyre
+
+# A level: created empty, one block, a floor around it, saved, and reloaded. The count after
+# the load is the proof -- the file on disk and the world in memory are the same world.
+"scratch/demo.world" new
+count 0 assert-eq                 # new means a fresh document, not whatever ran before
+10 10 5 1 set
+count 1 assert-eq
+0 0 9 9 3 floor
+count 101 assert-eq               # the 10x10 floor (inclusive) plus the set cell above it
+"scratch/demo.world" save
+"scratch/demo.world" load
+count 101 assert-eq               # round-tripped through the extension, unchanged
+
+# A character: the stock fighter written out as a rig, then read back. A malformed file would
+# make `load` fail, so reaching the next line is the assertion.
+"scratch/demo.char" new
+"scratch/demo.char" load
+
+# A clip: an empty one -- the timeline an editor starts from.
+"scratch/demo.anim" new
+"scratch/demo.anim" load
+
+# The repository's own documents, through the same word. Everything above could be played by a
+# host that fakes its formats; this line can only pass if the loaders are the real ones that
+# the editors and the fighter use.
+"character.char" load
+"anim_clip.anim" load
+
+# A quoted path is a value like any other -- and a string, once loaded, is just data.
+"all three formats, from the language" show

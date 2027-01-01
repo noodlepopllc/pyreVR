@@ -10,8 +10,8 @@
  * are picked with the normal Windows dialogs, under File.
  *
  *   bin/anim_editor.exe                 default rig and clip
- *   bin/anim_editor.exe hero.txt        pose against that rig
- *   bin/anim_editor.exe hero.txt walk.txt
+ *   bin/anim_editor.exe hero.char       pose against that rig
+ *   bin/anim_editor.exe hero.char walk.anim
  */
 
 #define WIN32_LEAN_AND_MEAN
@@ -96,13 +96,15 @@ static void say(Clip *c, const char *msg) {
     c->banner_frames = 90;
 }
 
-static const char *TXT_FILTER = "pyreVR data\0*.txt\0All files\0*.*\0";
+/* Each dialog offers the extension of what it actually handles: a clip is a .anim, a rig a .char. */
+static const char *CLIP_FILTER = "pyreVR animation clips\0*.anim\0All files\0*.*\0";
+static const char *RIG_FILTER  = "pyreVR character rigs\0*.char\0All files\0*.*\0";
 
 static void open_clip(Clip *c, HWND hwnd) {
     char chosen[PYRE_PATH_MAX], msg[PYRE_PATH_MAX + 96];
     snprintf(chosen, sizeof chosen, "%s", c->clip_path);
 
-    if (!pick_file_open(hwnd, "Open animation clip", TXT_FILTER, chosen, sizeof chosen)) {
+    if (!pick_file_open(hwnd, "Open animation clip", CLIP_FILTER, chosen, sizeof chosen)) {
         if (pick_error()[0]) say(c, pick_error());
         return;
     }
@@ -139,7 +141,7 @@ static void save_clip(Clip *c, HWND hwnd, int ask_where) {
     snprintf(chosen, sizeof chosen, "%s", c->clip_path);
 
     if (ask_where || !c->clip_path[0]) {
-        if (!pick_file_save(hwnd, "Save animation clip", TXT_FILTER, "txt", chosen, sizeof chosen)) {
+        if (!pick_file_save(hwnd, "Save animation clip", CLIP_FILTER, "anim", chosen, sizeof chosen)) {
             if (pick_error()[0]) say(c, pick_error());
             return;
         }
@@ -158,7 +160,7 @@ static void open_rig(Clip *c, HWND hwnd) {
     char chosen[PYRE_PATH_MAX], msg[PYRE_PATH_MAX + 64];
     snprintf(chosen, sizeof chosen, "%s", c->rig_path);
 
-    if (!pick_file_open(hwnd, "Open character to pose against", TXT_FILTER, chosen, sizeof chosen)) {
+    if (!pick_file_open(hwnd, "Open character to pose against", RIG_FILTER, chosen, sizeof chosen)) {
         if (pick_error()[0]) say(c, pick_error());
         return;
     }
@@ -330,10 +332,10 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
     };
     studio_add_menu(&s, "&File", file_menu);
 
-    /* A command line of "rig.txt [clip.txt]" seeds both files; the dialogs replace either afterwards. */
+    /* A command line of "rig.char [clip.anim]" seeds both files; the dialogs replace either afterwards. */
     char seed[PYRE_PATH_MAX], seed2[PYRE_PATH_MAX];
-    snprintf(c.rig_path, sizeof c.rig_path, "%s", asset_path(NULL, "character.txt", seed, sizeof seed));
-    snprintf(c.clip_path, sizeof c.clip_path, "%s", asset_path(NULL, "anim_clip.txt", seed2, sizeof seed2));
+    snprintf(c.rig_path, sizeof c.rig_path, "%s", asset_path(NULL, "character.char", seed, sizeof seed));
+    snprintf(c.clip_path, sizeof c.clip_path, "%s", asset_path(NULL, "anim_clip.anim", seed2, sizeof seed2));
 
     int rig_loaded = load_character_txt(c.rig_path, &c.body, (Vec3){0, 0, 0}, c.turntable_yaw);
     if (!rig_loaded) {

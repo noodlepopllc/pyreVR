@@ -22,7 +22,12 @@ $TCC $CFLAGS "$SRC/anim_editor.c"  "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser
 # Games live in examples/, not src/. They include the engine headers by bare name, so the -I$SRC in
 # CFLAGS is what lets a source outside src/ still find pvr_engine.h and friends. Same rule as everywhere
 # else in this file: run the result from the repo root, since it opens its assets by bare name.
-$TCC $CFLAGS "$EX/fighter_game.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
+# The fighter is a folder of small files, not one big .c: main (window + match machine), sim, combat,
+# ai, stage, render. They share examples/fighter/fighter.h and link together into one executable.
+FG="$EX/fighter"
+$TCC $CFLAGS "$FG/fighter_main.c" "$FG/fighter_sim.c" "$FG/fighter_combat.c" \
+    "$FG/fighter_ai.c" "$FG/fighter_stage.c" "$FG/fighter_render.c" "$FG/fighter_sfx.c" \
+    "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/fighter_game.exe"
 $TCC $CFLAGS "$SRC/voxel_editor.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/voxel_editor.exe"
 
 # The viewer comes in two halves over one core (src/anim_studio.h): the console one writes images and
@@ -34,5 +39,9 @@ $TCC $CFLAGS "$SRC/anim_view.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 
 # along because asset_io.h's character loader calls it, and the future rig words need it anyway.
 $TCC $CFLAGS "$SRC/pyre_run.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -o "$OUT/pyre_run.exe"
 
-echo "Built 7 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
+# The chip tuner is the audio sibling of anim: console-only, renders a score to a file. The synth
+# itself (pvr_audio.h) is header-only, so there is no .c to add for the engine side.
+$TCC $CFLAGS "$SRC/sfx.c" -o "$OUT/sfx.exe"
+
+echo "Built 8 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
 

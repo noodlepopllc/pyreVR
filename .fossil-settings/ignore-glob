@@ -1,0 +1,77 @@
+# What fossil must not see. Keep the matching .gitignore in step with this file: if one system
+# ignores a path and the other does not, that system's status output lies.
+#
+# SYSTEM LEVEL ONLY. Tooling noise, machine state, and the other VCS. Anything the project itself
+# produces is decided case by case at commit time, not by a rule here.
+#
+# Two verified quirks of fossil 2.28 ignore-glob:
+#   - There is no negation. Lines starting with "!" are inert (probed: "*.png" plus
+#     "!some/dir/shot.png" still ignores the file). So never write a blanket extension rule like
+#     "*.png" - it locks out content you might want, e.g. a docs screenshot, with no way back.
+#   - A single "dir/*" line is not reliably enough: fossil kept listing files two levels down.
+#     Ignore a tree with all three lines - bare name, "/*", "/**".
+
+# version control metadata for the other system
+.git
+.git/*
+.git/**
+
+# our own tool and database (fossil/kit/ IS versioned - the kit needs history too)
+fossil/fossil.exe
+fossil/*.fossil
+fossil/*.fossil-journal
+fossil/*.fossil-wal
+fossil/*.tar.gz
+
+# the vendored TinyCC toolchain: compiler binaries plus stock headers, not project content
+tcc
+tcc/*
+tcc/**
+
+# build outputs: executables and intermediates (bin/ is created by build.sh)
+bin
+bin/*
+bin/**
+*.exe
+*.obj
+*.o
+*.dll
+*.ilk
+*.pdb
+
+# scratch: probes and one-off files that are not project content
+scratch
+scratch/*
+scratch/**
+
+# images the anim tools render (walk_sheet.*); judge any art you want to keep case by case
+walk_sheet.bmp
+walk_sheet.pcx
+
+# audio sfx.exe renders (sfx_*.wav) and pyre_run --wav renders from scripts (jingle.wav,
+# bank.wav); judge any sting you want to keep case by case
+sfx_demo.wav
+sfx_tone.wav
+jingle.wav
+bank.wav
+# fighter_game's sound-load failure log: it exists only when something went wrong
+fighter_sfx.txt
+
+# caches, logs, locks, local databases, editor state
+__pycache__
+__pycache__/*
+__pycache__/**
+*.pyc
+*.tmp
+*.log
+*.lock
+*.db
+*.db-*
+_FOSSIL_
+_FOSSIL_/*
+.vscode
+.vscode/*
+.vscode/**
+
+# fossil overwrite backups created when an update overwrites an unmanaged file
+*-original

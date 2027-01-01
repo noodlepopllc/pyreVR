@@ -1,13 +1,13 @@
 /* anim_view.c -- the animation and image viewer, for a person. Opens a window.
  *
  * The same rendering as `anim.exe`, behind controls instead of command lines: it plays an
- * anim_clip.txt against a character.txt, scrubs through it, and saves any frame it shows. Sharing
+ * anim_clip.anim against a character.char, scrubs through it, and saves any frame it shows. Sharing
  * the core is the point rather than a detail -- a frame saved from this window is byte-identical to
  * the one the console tool would have written for the same pose, so what a person sees and what a
  * test compares can never disagree.
  *
- *   bin/anim_view.exe                        play ./anim_clip.txt with ./character.txt
- *   bin/anim_view.exe character.txt anim_clip.txt
+ *   bin/anim_view.exe                        play ./anim_clip.anim with ./character.char
+ *   bin/anim_view.exe character.char anim_clip.anim
  *   bin/anim_view.exe picture.pcx            just display an image, PCX or BMP
  *
  * Naming an image file is the other job. PCX is what the engine stores art in and what every tool
@@ -265,7 +265,7 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPSTR cmd, int show) {
             return 1;
         }
         snprintf(v.source, sizeof v.source, "%s", v.doc.clip_path);
-        if (v.doc.built_in) v.load_note = "character.txt is missing, showing the built-in mesh";
+        if (v.doc.built_in) v.load_note = "the .char rig is missing, showing the built-in mesh";
     }
 
     WNDCLASSA wc = {0};

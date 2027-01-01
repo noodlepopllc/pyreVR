@@ -1,0 +1,76 @@
+# props.pyre -- furniture: grouped mesh objects, authored once and placed as many times as you like.
+#
+# A prop is a TEMPLATE (vertices, colours, and which three vertices make a triangle, all in the
+# prop's own millimetres around its own origin) and a list of PLACES (a position and a yaw, and
+# nothing else). A table is five boxes in one template -- a top and four legs -- so it is ONE
+# object: there is a single transform between its millimetres and the level's, which is why moving
+# it moves all five at once. Nothing is kept in step by hand, because there is nothing to keep in
+# step. A plant in a pot is the same idea with three boxes instead of fourteen.
+#
+# Props sit BESIDE the voxel grid rather than in it. A table would be 78 thousand cells of timber
+# otherwise, and a chair turned thirty degrees is not a staircase of cells. They are submitted to
+# the rasteriser the way a voxel face is, so a prop behind a wall is hidden by it and a prop in
+# front draws over it, with no ordering bookkeeping in the script or the renderer.
+#
+#   ./bin/pyre_run.exe props.pyre --save furnished.world   # the level and its furniture, one file
+#   ./bin/pyre_run.exe props.pyre --bmp "props_%d.bmp"     # ... and what it looks like
+#   ./bin/pyre_run.exe props.pyre --hash                   # ... and the same frame as a fingerprint
+#   ./bin/pyre_run.exe -e '"furnished.world" load  props 3 assert-eq  placed 5 assert-eq'
+#
+# The units are millimetres and milliradians, the same namespace `camera` uses, so a place and a
+# camera can point at each other. The template's own millimetres are the same unit seen through
+# the place's transform -- which is the only reason one template can be a hundred chairs.
+
+group                                 # ---- the table: four legs and a top, in the table's own mm
+    40   0   40 100 720 100 4 add-box      # four legs, standing on the template's origin
+    660  0   40 720 720 100 4 add-box
+    40   0  660 100 720 720 4 add-box
+    660  0  660 720 720 720 4 add-box
+    0  720   0  760 760  760 4 add-box     # the top, 76 cm up and 4 cm thick: the level's timber
+"table" prop drop                     # commits the group as a template and hands back its id
+
+group                                 # ---- a chair: four legs, a seat at 43 cm, a back
+    20   0   20  60 430  60 4 add-box       # four legs, 43 cm to the seat
+    380  0   20  420 430  60 4 add-box
+    20   0  380  60 430  420 4 add-box
+    380  0  380  420 430  420 4 add-box
+    0  430   0  440 460  440 4 add-box      # the seat, 44 cm square at 43 cm
+    0  460   0  440 880  30 4 add-box       # the back, up from the seat's rear edge
+"chair" prop drop
+
+group                                 # ---- a plant in a pot. $ is an explicit colour, for the green
+    0    0    0  300  260  300 7 add-box    # the pot, sandstone
+    120  260  120 180 420  180 $3B8C52 add-box   # a stem
+    40   420  40  260 460  260 $3B8C52 add-box   # and a flat of leaves, two centimetres thick
+"plant" prop drop
+
+"table" prop CONSTANT TABLE  "chair" prop CONSTANT CHAIR  "plant" prop CONSTANT PLANT
+                                      # a name with no group open looks a template up, which is how
+                                      # one prop gets placed more than once
+
+0 0 23 23 1 floor                     # a cobble yard to put any of it in. Its surface is the top
+                                      # of a solid metre of cobble, so it is at y = 1000 mm
+0 1 22 23 3 23 1 hollow-box           # a wall along the yard's far edge, so a prop can be seen in
+                                      # front of and behind something: the depth buffer sorts them,
+                                      # not the script
+
+0 1000 12000 0 TABLE place            # one table, square to the camera, standing ON the yard ...
+-2000 1000 12000 0 CHAIR place        # ... a chair pulled out from it ...
+-2000 1000 14000 0 CHAIR place        # ... and one pushed in
+12000 1000 12000 90000 CHAIR place    # the same template, turned ninety degrees about its own
+6000 1000 20000 0 PLANT place         # origin, which is where the template's millimetres start
+
+-7000 3000 2000 0 150 camera          # a viewer for the frame, from the yard's front-left and high
+render                                # enough that the wall, the table and the plant are all in it
+
+# What the level claims about itself. Props cost triangles -- five boxes is sixty, six is
+# seventy-two -- and `prop-tris` reports what the rasteriser counted for THIS frame, which is the
+# number the budget cares about: a template placed forty times costs forty times what it describes.
+props 3 assert-eq                     # three templates
+placed 5 assert-eq                    # ... placed five times
+prop-tri-count 168 assert-eq          # twelve triangles per box, fourteen boxes, as authored
+prop-tris 400 assert-le               # what the frame paid for the five places: 312 triangles
+                                      # submitted -- sixty for the table, seventy-two for each of
+                                      # three chairs, thirty-six for the plant -- and more, because
+                                      # a triangle the near plane cuts comes out as two
+count 720 assert-eq                   # 576 + 144, and not one cell more: props are not cells

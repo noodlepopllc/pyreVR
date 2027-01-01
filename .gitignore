@@ -15,16 +15,48 @@ bin/
 *.bmp
 *.pcx
 
+# Rendered audio output from sfx.exe. Force-add a sting you want to keep, same as the images.
+*.wav
+# ... except the fighter's sound bank: assets/sfx/NN.wav are the game's content, like
+# character.txt -- they are regenerated from fighter_sfx.pyre by pyre_run --wav-dir.
+!assets/sfx/*.wav
+# fighter_game's one-line sound-load failure log (silence is normal, so no file is too)
+fighter_sfx.txt
+
+# Probe scratch: the throwaway frames, generated .world/.char fixtures and one-off scripts a
+# session leaves behind, and the temp files a fossil commit message is staged through. Fossil
+# ignores this same folder, so the two ignore lists stay in step. A probe that *documents*
+# something belongs in history and is force-added, which is how scratch/probe_img.c and
+# scratch/xcheck.py got here:  git add -f scratch/t_math.c
+scratch/
+
 # Vendored TinyCC toolchain (untracked ~ grab your own tcc/ to run build.sh)
 tcc/
 
-# Editor-generated asset files.
-# Force-add a specific asset you want to version with:  git add -f character.txt
-character.txt
-anim_clip.txt
-level.txt
+# Editor-generated asset documents: a rig, a clip, a level. The names here were the older ones, and
+# since no file is called that any more this rule had quietly stopped excluding anything. Force-add
+# a document you want versioned with:
+#   git add -f character.char
+character.char
+anim_clip.anim
+level.world
+# ... and the same kind of artifact under a name an editor typed for it. Three exact names cannot
+# cover that: dude.txt is byte for byte character.char, saved under a made-up name, read by nothing.
+dude.txt
+
+# Fossil local VCS: the database and binary stay on this machine, git never sees them.
+# fossil/kit/ (notes + scripts) and .fossil-settings/ ARE tracked - they are project files.
+fossil/fossil.exe
+fossil/*.fossil
+fossil/*.fossil-journal
+fossil/*.fossil-wal
+_FOSSIL_
 
 # OS cruft
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Editor state, machine by machine. fossil/kit/NOTES.md already calls this system-level noise; the
+# other list has to say it too, or the two disagree about what a file is.
+.vscode/

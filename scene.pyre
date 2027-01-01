@@ -1,0 +1,63 @@
+# scene.pyre -- a timeline-synced scene, declared in one statement list.
+#
+# Everything here is declarative: no branches, no loops, no variables, and no way to read the
+# clock. A script makes no decisions -- so the one timeline in the process is the HOST's, and
+# each `at` block below just says WHAT happens and WHEN. The host steps a fixed clock (1/30 s
+# per frame, never wall time, so --bmp and --hash agree run to run), and when it reaches a cue
+# it performs the cue's statement with the same engine calls the editors' keys make.
+#
+#   ./bin/pyre_run.exe scene.pyre                          # play it: sound card on, no files
+#   ./bin/pyre_run.exe scene.pyre --bmp "scene_%d.bmp"     # frames only, deterministic
+#   ./bin/pyre_run.exe scene.pyre --hash                   # the same frames as one fingerprint
+#
+# The setup at the top runs at the start, where it plainly runs at the start. Only cue words
+# (see --words) belong inside an at-block: a word with no scheduled meaning is refused there
+# rather than run early under an illusion of timing.
+
+0 CONSTANT A                            # voice A, the way jingle.pyre spells it
+
+"scratch/scene_stage.world" new
+0 0 23 23 3 floor                       # a grass field
+10 1 10 14 2 14 4 box                   # a stage, one body tall, the figure will arrive on it
+"scratch/scene_stage.world" save        # written once, here; the first cue reads it back
+
+# The bank the sound cues refer to, by score number: 0 under the entrance, 1 on the arrival.
+# The host renders it to files and plays each through the fighter's own playback when its cue
+# arrives -- the same scores --wav would write, the same indices fighter_sfx.h's enum names.
+0 120 A 880 square note
+score-next
+0 60 A 1319 square note
+0 90 A 1760 square note
+scores 2 assert-eq                      # the cues below name scores 0 and 1; pin that
+
+0 at
+    "scratch/scene_stage.world" world       # the arena, read from the file above, with frame one
+    "character.char" char                   # the repo's fighter, placed as the cue fires
+    0 -3000 0 4000 move                     # ... at the field's edge
+    0 900 turn                              # facing down the +x axis, toward the stage
+    0 "scratch/sky.pcx" 0 0 1280 720 -1 image   # a sky, on the layer behind the 3D
+    0 sfx                                   # the sting, when the frame appears
+end
+
+1500 at
+    0 "anim_clip.anim" play                 # the repo's own clip, looping: he crosses to the stage
+end
+
+3500 at
+    0 12000 2000 12000 move                 # ... onto the stage, whose top he stands on from here
+    0 0 turn                                # squared to the camera
+end
+
+5000 at
+    0 1250 turn                             # three quarters left, the ending pose
+    1 "scratch/title.pcx" 400 560 480 120 0 image   # a caption, on the layer in front
+    1 sfx                                   # the arrival, on the second layer's frame
+end
+
+# What the host will play, claimed by the script. These run at the start, like all asserts:
+# they are about the cue sheet's shape, not any instant in it -- the same kind of claim a bank
+# script makes with `scores 13 assert-eq`, and the reason a scene can be a test. The first one
+# doubles as the place the entity id is spent: the id `char` left when it recorded the body.
+0 assert-eq                             # the one body recorded is entity 0
+scenes 1 assert-eq                      # ... and the only body in the scene. Counting the char
+cues 11 assert-eq                       # and eleven statements are on the clock, counting the
