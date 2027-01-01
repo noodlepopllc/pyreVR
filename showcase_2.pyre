@@ -1,0 +1,279 @@
+
+# showcase.pyre -- one short show that uses every part of the engine at once, written in the same
+# language the features themselves are written in. It is the question "does all of this still work
+# TOGETHER" asked as a script:
+#
+#     voxels      a grass field, a brick terrace four metres up, and a run of steps to climb it
+#     meshes      six props -- a crate, a brazier, a table, a chair, a pennant, a banner -- grouped,
+#                 placed, and one of them ARRIVING on a cue
+#     characters  two bodies off the one rig: one looping a clip across the frame, one holding a
+#                 pose it was stopped halfway through, which is what `clip` means
+#     music       two scores, fired by the clock as it passes them: the second picks up the melody
+#                 a fifth higher exactly where the first stops, so the tune grows rather than restarts
+#     sound       a door, and two footsteps, at the exact instants a banner goes up and a body meets
+#                 a different kind of ground
+#     ramps       four kinds, and each says so where it is written: a pitch ramp in the score
+#                 (`slide`), a level ramp in the envelopes (`adsr`), a position ramp in the camera
+#                 cues -- three cuts, one per act -- and the ramp built into the ground, `stairs`,
+#                 because an inclined plane the physics can climb is a run of steps and not a
+#                 triangle the collision code has no term for yet
+#
+# Run it:
+#
+#     bin/pyre_run.exe showcase.pyre                       # play it: sound card on, nothing written
+#     bin/pyre_run.exe showcase.pyre --bmp "scratch/show_%d.bmp"
+#     bin/pyre_run.exe showcase.pyre --hash                # the whole show as one fingerprint
+#
+# Everything above the first `at` runs at the start, where it plainly runs at the start: the ground
+# is built, the props are grouped, the music is written, and every claim about them is asserted.
+# Everything below is a cue sheet. The host owns the clock -- one step per rendered frame, never
+# wall time -- so the show has the same fingerprint whether or not anyone is watching it.
+
+0 CONSTANT LEAD  2 CONSTANT BASS  3 CONSTANT DRUM   # the voices the score sheet names
+
+# ------------------------------------------------------------------------ the ground: voxels ----
+0 0 31 31 3 floor                             # grass, one cell thick at y = 0. Its surface is at
+                                              #   y = 1000 mm, because a cell is a metre and a cell
+                                              #   is occupied from its own y up to the next
+14 1 10 23 3 19 2 box                         # a brick terrace, ten by ten by three: its top face is
+                                              #   four metres up, so a body standing on it is at 4000
+10 0 12 0 4 1 stairs                          # the ramp, three columns wide: four steps climbing +x
+10 0 13 0 4 1 stairs                          #   into the terrace's front face, each one cell taller
+10 0 14 0 4 1 stairs                          #   than the last, because that shape is climbable
+
+count 1342 assert-eq                          # 1024 + 300 + 18, every cell accounted for. The
+                                              #   terrace does not add its whole footprint: a cell
+                                              #   the floor had already filled is one cell, not two
+tris 6000 assert-le                           # ... and the frame budget the ground is allowed
+23 4 10 get 0 assert-eq                       # air directly above the terrace's own surface: the
+                                              #   box ends exactly where the script says it ends
+13 3 13 get 1 assert-eq                       # the fourth step reaches y = 3 ...
+12 3 13 get 0 assert-eq                       # ... and the third one does not. Those two answers, the
+                                              #   same y one cell apart, ARE the ramp
+
+# ------------------------------------------------------------------------ the props: meshes -----
+# Templates, each a pile of boxes in its own millimetres around its own origin, so that one `place`
+# moves the whole thing. A colour written as 4 IS the level's timber: change the palette and a
+# crate's planks change with the walls they were built to match.
+
+group                                         # ---- a crate: a box and a lid, and nothing to keep
+    0 0 0 800 600 800 4 add-box               #   in step, which was the entire point
+    0 600 0 800 660 800 4 add-box
+"CRATE" prop CONSTANT CRATE
+
+group                                         # ---- a brazier: foot, bowl, and ember bed.
+    220 0 220 380 420 380 7 add-box           #   Given 20 mm thickness so the ember face does not
+    0 420 0 600 500 600 6 add-box             #   Z-fight with the bowl top or get clipped out.
+    80 500 80 520 520 520 $FF6A1E add-box
+"BRAZIER" prop CONSTANT BRAZIER
+
+group                                         # ---- a table: four inset legs, a top, and two braces
+    60   0  60 140 700 140 4 add-box          #   that are not boxes. A diagonal is the one thing a
+   660   0  60 740 700 140 4 add-box          #   voxel stair cannot be, and add-tri is the reason a
+    60   0 660 140 700 740 4 add-box          #   prop is not merely a lazier box tool.
+   660   0 660 740 700 740 4 add-box
+    0  700  0  760 760 760 4 add-box
+    100 100 140  100 700 140  100 700 600 4 add-tri  # gussets centered on the legs (x=100, x=700)
+    100 700 600  100 700 140  100 100 140 4 add-tri
+    700 100 140  700 700 600  700 700 140 4 add-tri
+    700 700 140  700 700 600  700 100 140 4 add-tri
+"TABLE" prop CONSTANT TABLE
+
+group                                         # ---- a chair, so the table is not standing alone
+    20   0   20  60 430  60 4 add-box
+   380   0   20  420 430  60 4 add-box
+    20   0  380  60 430  420 4 add-box
+   380   0  380  420 430  420 4 add-box
+    0  430   0  440 460  440 4 add-box        # the seat, at 43 cm
+    0  460   0  440 880   30 4 add-box        # the back, from the seat's rear edge
+"CHAIR" prop CONSTANT CHAIR
+
+group                                         # ---- a pennant: a pole, and a flag a box cannot make
+    0    0    0  80 2400  80 4 add-box        # the pole
+     80 2400  20    80 1700  20  1200 2400  20 $3B8C52 add-tri   # front face (z=20)
+     80 2400  60  1200 2400  60    80 1700  60 $3B8C52 add-tri   # back face (z=60) to avoid Z-fighting
+"PENNANT" prop CONSTANT PENNANT
+
+group                                         # ---- a banner: two poles, a bar, and woven cloth
+    0    0    0  100 3000  100 4 add-box      # two poles, because a bar that long sags
+   2500  0    0  2600 3000  100 4 add-box
+    0 2900   0 2600 3000  100 4 add-box       # the bar across them
+    100 1400 40 1400 2900  60 $B03A48 add-box # cloth left half: 20 mm thick (z=40..60)
+   1400 2900 40 1400 1400 40 1800 2150 40 $B03A48 add-tri     # swallowtail front face (z=40)
+   1400 1400 40 2500 1400 40 1800 2150 40 $B03A48 add-tri
+   1400 2900 40 1800 2150 40 2500 2900 40 $B03A48 add-tri
+   1400 2900 60 1800 2150 60 1400 1400 60 $B03A48 add-tri     # swallowtail back face (z=60)
+   1400 1400 60 1800 2150 60 2500 1400 60 $B03A48 add-tri
+   2500 2900 60 1800 2150 60 1400 2900 60 $B03A48 add-tri
+"BANNER" prop CONSTANT BANNER
+
+props 6 assert-eq                             # six templates in the level
+prop-tri-count 264 assert-eq                  # 24 + 36 + 64 + 72 + 14 + 54 triangles, as authored
+
+22000 4000 14000 0 CRATE place                # a crate on the terrace (x y z rot)
+8000 1000 16000 0 BRAZIER place               # a brazier at the terrace's foot
+26000 1000 26000 0 TABLE place                # a table set in the field's far corner, well clear of
+24800 1000 26000 0 CHAIR place                #   the stair, which is the show's only road
+27200 1000 27200 90000 CHAIR place
+23000 4000 18000 0 PENNANT place              # a pennant on the terrace's far edge, behind the crate
+placed 6 assert-eq                            # six places at the start. The seventh is a cue.
+"scratch/showcase_level.world" save           # the ground and its furniture, on disk before frame
+                                              #   one, so the file and the show cannot drift apart
+
+# ------------------------------------------------------------------------ the score sheet -------
+# Two scores rather than one, so the clock can put music on the seam between two acts: score 0 is
+# the field, score 1 is what plays once he is on the stair, and the second starts exactly where the
+# first ends.
+
+1 60 400 60 adsr                              # score 0 -- four bars of Am F C G.
+420 gain
+0 560 BASS 45 midi-hz triangle note
+300 280 BASS 45 midi-hz triangle note
+0 150 DRUM 8000 900 noise slide
+300 150 DRUM 8000 900 noise slide
+24 80 620 30 adsr
+260 gain
+0   140 LEAD 69 midi-hz square note           # Am
+150 140 LEAD 72 midi-hz square note
+300 140 LEAD 76 midi-hz square note
+450 140 LEAD 72 midi-hz square note
+600 140 LEAD 65 midi-hz square note           # F
+750 140 LEAD 69 midi-hz square note
+900 140 LEAD 72 midi-hz square note
+1050 140 LEAD 76 midi-hz square note
+1200 140 LEAD 67 midi-hz square note          # C
+1350 140 LEAD 72 midi-hz square note
+1500 140 LEAD 76 midi-hz square note
+1650 140 LEAD 79 midi-hz square note
+1800 140 LEAD 67 midi-hz square note          # G
+1950 140 LEAD 71 midi-hz square note
+2100 140 LEAD 74 midi-hz square note
+2250 140 LEAD 79 midi-hz square note
+notes 20 assert-eq
+score-ms 2390 assert-eq
+score-next                                    # ----------------------------------------------
+24 80 620 30 adsr                             # score 1 -- the same four bars a fifth higher
+280 gain
+0 560 BASS 33 midi-hz triangle note
+600 560 BASS 36 midi-hz triangle note
+1200 560 BASS 33 midi-hz triangle note
+1800 560 BASS 31 midi-hz triangle note
+0   140 LEAD 81 midi-hz square note
+150 140 LEAD 84 midi-hz square note
+300 140 LEAD 88 midi-hz square note
+450 140 LEAD 84 midi-hz square note
+600 140 LEAD 85 midi-hz square note
+750 140 LEAD 89 midi-hz square note
+900 140 LEAD 84 midi-hz square note
+1050 140 LEAD 81 midi-hz square note
+1200 140 LEAD 88 midi-hz square note
+1350 140 LEAD 84 midi-hz square note
+1500 140 LEAD 81 midi-hz square note
+1650 140 LEAD 76 midi-hz square note
+1800 140 LEAD 79 midi-hz square note
+1950 140 LEAD 84 midi-hz square note
+2100 140 LEAD 88 midi-hz square note
+2250 140 LEAD 89 midi-hz square note
+3 120 800 500 adsr
+300 gain
+2000 400 LEAD 220 880 sawtooth slide
+1 30 60 300 adsr
+320 gain
+1200 200 DRUM 60 28 triangle slide
+notes 22 assert-eq
+scores 2 assert-eq
+score-next
+1 40 90 40 adsr                               # score 2 -- a door (for the banner)
+360 gain
+0  120 LEAD 587 square note
+120 200 LEAD 880 square note
+notes 2 assert-eq
+score-next
+3 90 100 60 adsr                              # score 3 -- footstep on the stair
+340 gain
+0 90 BASS 110 65 triangle slide
+notes 1 assert-eq
+score-next
+2 90 80 50 adsr                               # score 4 -- footstep on the brick terrace
+320 gain
+0 70 BASS 6000 900 noise slide
+0 60 BASS 110 triangle note
+notes 2 assert-eq
+scores 5 assert-eq
+
+# ------------------------------------------------------------------------ the cue sheet ---------
+# Stage reference (millimetres):
+#     grass        x 0..32000, z 0..32000,       surface y = 1000
+#     terrace      x 14000..24000, z 10000..20000, surface y = 4000
+#     stair        x 10000..14000 at z 12000..15000, step tops 1000, 2000, 3000, 4000
+#     rival        22000 4000 16500, facing down the stair
+#     hero         7000 1000 13500, walking +x up the middle of the stair (z = 13500)
+
+0 at
+    "character.char" char 22000 4000 16500 move   # entity 0: rival on the terrace
+    0 -1571 turn
+    "character.char" char 7000 1000 13500 move    # entity 1: hero near the stair foot
+    1 1571 turn
+    4000 3500 7000 590 150 camera                 # cut 1: closer establishing shot (hero + stair + terrace)
+    0 sfx
+end
+
+# Smooth walk across the grass toward the stair foot (t=600..1500)
+600  at 1 "anim_clip.anim" play end
+800  at 1 7600  1000 13500 move end
+1000 at 1 8200  1000 13500 move end
+1200 at 1 8800  1000 13500 move end
+1400 at 1 9400  1000 13500 move end
+1500 at 1 10000 1000 13500 move end
+
+# Cut 2: tighter shot following the climb up the stairs
+2400 at
+    1 sfx
+    9000 3200 18500 2450 120 camera
+end
+
+# Smooth climb up steps 1..3 (t=2600..3500)
+2600 at 1 10600 1500 13500 move end
+2800 at 1 11100 2000 13500 move end
+3000 at 1 11600 2250 13500 move end
+3200 at 0 "anim_clip.anim" clip end               # rival held at the top
+3300 at 1 12100 2750 13500 move end
+3500 at
+    1 12500 3000 13500 move
+    1 1571 turn
+    3 sfx
+end
+
+# Smooth climb from step 3 to the terrace edge (t=3800..5000)
+3800 at 1 13000 3250 13500 move end
+4100 at 1 13500 3500 13500 move end
+4400 at
+    10500 1000 17000 0 BANNER place               # banner arrives beside the stair foot
+    2 sfx
+end
+4500 at
+    1 14000 3750 13500 move
+    14000 5200 21000 2030 140 camera              # cut 3: tighter standoff shot on the terrace
+end
+5000 at
+    1 14500 4000 13500 move
+    1 1571 turn
+    4 sfx
+end
+
+# Smooth walk across the terrace to meet the rival (t=5100..5500)
+5100 at 1 15400 4000 13700 move end
+5200 at 1 16300 4000 13900 move end
+5300 at 1 17200 4000 14100 move end
+5400 at 1 18100 4000 14300 move end
+5500 at
+    1 19000 4000 14500 move
+    1 983 turn
+end
+
+# ------------------------------------------------------------------------ what it claims --------
+scenes 2 assert-eq
+cues 39 assert-eq
+props 6 assert-eq
+placed 6 assert-eq
+count 1342 assert-eq

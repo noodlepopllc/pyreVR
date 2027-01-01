@@ -39,9 +39,14 @@ $TCC $CFLAGS "$SRC/anim_view.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 
 # along because asset_io.h's character loader calls it, and the future rig words need it anyway.
 $TCC $CFLAGS "$SRC/pyre_run.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -o "$OUT/pyre_run.exe"
 
+# The previewer is the same language with a window: the host the portability rule was written for,
+# the one that blits instead of writing files. It is the GUI twin of the line above, so it takes
+# the same sources plus GDI, and the same mannequin.c for the same reason.
+$TCC $CFLAGS "$SRC/pyre_view.c" "$SRC/pvr_engine.c" "$SRC/mannequin.c" -luser32 -lgdi32 -o "$OUT/pyre_view.exe"
+
 # The chip tuner is the audio sibling of anim: console-only, renders a score to a file. The synth
 # itself (pvr_audio.h) is header-only, so there is no .c to add for the engine side.
 $TCC $CFLAGS "$SRC/sfx.c" -o "$OUT/sfx.exe"
 
-echo "Built 8 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
+echo "Built 9 targets into $OUT/ -- run them from the repo root, e.g. ./bin/char_editor.exe"
 

@@ -34,7 +34,9 @@
 #include <string.h>
 #include <math.h>
 #include <direct.h>          /* _mkdir, for --wav-dir */
-#include <windows.h>         /* LoadLibraryA/GetProcAddress, for the sound cue's PlaySound */
+#include <windows.h>         /* the sound cue's PlaySound, reached through pyre_play.h */
+#include "pyre_play.h"
+#include "pyre_docs.h"
 #include "pyre_words_world.h"
 #include "pyre_words_audio.h"
 #include "pyre_words_file.h"
@@ -58,47 +60,12 @@
 static PyreWorld pw;          /* the level every world word edits (main registers it into the VM) */
 static PyreScores ps;         /* the score list the audio words build */
 
+/* The three documents this host hands its scripts -- the table, and the callbacks that call the
+   SAME loaders and savers the GUI editors use, live in pyre_docs.h, because the previewer runs the
+   same scripts and "x.world" save has to mean the same bytes in either. Bound below. */
 static Mannequin doc_char;
 static TimelineKey doc_clip[MAX_TIMELINE_KEYS];
 static int         doc_clip_len;
-
-static int doc_world_load(PyreVm *vm, const char *p)  { (void)vm; return load_voxel_level_txt_props(p, &pw.world, &pw.props); }
-static int doc_world_save(PyreVm *vm, const char *p)  { (void)vm; return save_voxel_level_txt_props(p, &pw.world, &pw.props); }
-static int doc_world_create(PyreVm *vm, const char *p) {
-    (void)vm;
-    voxel_grid_reset(&pw.world);              /* an empty LEVEL: the palette lives in the world, and
-                                                 the props a script just grouped stay in it -- `new`
-                                                 was asked about the level, not about the run */
-    return save_voxel_level_txt_props(p, &pw.world, &pw.props);
-}
-
-static int doc_char_load(PyreVm *vm, const char *p)   { (void)vm; return load_character_txt(p, &doc_char, (Vec3){0,0,0}, 0.0f); }
-static int doc_char_save(PyreVm *vm, const char *p)   { (void)vm; return save_character_txt(p, &doc_char); }
-static int doc_char_create(PyreVm *vm, const char *p) {
-    (void)vm;
-    HumanoidConfig cfg = {
-        .color_idx = { 7, 1, 1, 7, 3, 2, 5, 4 },
-        .variant   = { 0, 0, 0, 0, 0, 0, 0, 0 },
-        .scale     = { 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f }
-    };
-    humanoid_build_skinned(&doc_char, (Vec3){0,0,0}, 0.0f, &cfg);   /* the stock fighter, saved */
-    return save_character_txt(p, &doc_char);
-}
-
-static int doc_anim_load(PyreVm *vm, const char *p)   { (void)vm; return load_timeline_txt(p, doc_clip, &doc_clip_len); }
-static int doc_anim_save(PyreVm *vm, const char *p)   { (void)vm; return save_timeline_txt(p, doc_clip, doc_clip_len); }
-static int doc_anim_create(PyreVm *vm, const char *p) {
-    (void)vm;
-    doc_clip_len = 0;                        /* the empty clip: a file ready to be grown by an editor */
-    return save_timeline_txt(p, doc_clip, doc_clip_len);
-}
-
-static const PyreFileKind DOC_KINDS[] = {
-    { "world", doc_world_load, doc_world_save, doc_world_create },
-    { "char",  doc_char_load,  doc_char_save,  doc_char_create  },
-    { "anim",  doc_anim_load,  doc_anim_save,  doc_anim_create  },
-};
-static PyreFiles doc_files = { DOC_KINDS, (int)(sizeof DOC_KINDS / sizeof DOC_KINDS[0]) };
 
 /* ---------------- the host's clock, for scene scripts ------------------------------------
 
@@ -117,58 +84,17 @@ static PyreFiles doc_files = { DOC_KINDS, (int)(sizeof DOC_KINDS / sizeof DOC_KI
    sound device. */
 
 static PyreScene pscene;
-static char sfx_bank[PYRE_PATH_MAX];
+static PyreBank  bank;                 /* the score list, rendered to files when the card opens */
 static int  scene_quiet;
 
-typedef void *(*Pv_Playsound)(const char *, void *, unsigned int);
-static Pv_Playsound pv_playsound;
-#define PV_SND_FILENAME  0x00020000u
-#define PV_SND_ASYNC     0x00000001u
-#define PV_SND_NODEFAULT 0x00000002u   /* a missing bank file is silence, never the system beep */
-
-/* The bank rendered to files, the same bytes --wav-dir writes. If scratch is not writable the
-   bank simply is not there, and the run is silent in exactly the way --quiet is: a scene
-   script never learns which of the two happened, because it decides nothing. */
-static void scene_bank_render(void) {
-    snprintf(sfx_bank, sizeof sfx_bank, "scratch/pyre_sfx");
-    char dir[PYRE_PATH_MAX];
-    snprintf(dir, sizeof dir, "%s", sfx_bank);
-    for (char *q = dir; *q; q++)
-        if (*q == '/' || *q == '\\') { char sep = *q; *q = 0; _mkdir(dir); *q = sep; }
-    _mkdir(dir);
-    for (int s = 0; s < ps.count; s++) {
-        PyreScore *one = &ps.score[s];
-        if (!one->count) continue;
-        long end_ms = 0;
-        for (int i = 0; i < one->count; i++) {
-            long e = (long)((double)one->notes[i].t * 1000.0 + (double)one->notes[i].dur * 1000.0 + 0.5);
-            if (e > end_ms) end_ms = e;
-        }
-        int frames = (int)(end_ms * (AUDIO_RATE / 1000.0)) + AUDIO_RATE / 2;   /* release tail */
-        float *buf = (float *)malloc((size_t)frames * sizeof(float));
-        if (!buf) return;
-        Chip chip;
-        chip_init(&chip);
-        int ok = chip_render(&chip, one->notes, one->count, buf, frames, AUDIO_RATE);
-        char file[PYRE_PATH_MAX];
-        snprintf(file, sizeof file, "%s/%02d.wav", sfx_bank, s);
-        if (ok) wav_write(file, buf, frames, AUDIO_RATE);   /* a missing file = silence, like --quiet */
-        free(buf);
-    }
-}
-
+/* The bank is rendered by pyre_play.h rather than here, because the previewer plays the same cue
+   sheets and a show that sounded different in the two hosts would break the one claim a `sfx`
+   cue makes. If scratch is not writable the bank simply is not there, and the run is silent in
+   exactly the way --quiet is: a scene script never learns which of the two happened. */
 static void scene_sound(PyreVm *vm, int score, int now_ms, void *user) {
     (void)vm; (void)now_ms; (void)user;
-    if (scene_quiet || !pv_playsound) return;
-    char file[PYRE_PATH_MAX];
-    snprintf(file, sizeof file, "%s/%02d.wav", sfx_bank, score);
-    pv_playsound(file, NULL, PV_SND_FILENAME | PV_SND_ASYNC | PV_SND_NODEFAULT);
-}
-
-static void scene_audio_card_open(void) {
-    HMODULE winmm = LoadLibraryA("winmm.dll");     /* tcc ships no winmm.def: resolve by hand,
-                                                      the pick_file.h / fighter_sfx.h rule */
-    if (winmm) pv_playsound = (Pv_Playsound)(void *)GetProcAddress(winmm, "PlaySoundA");
+    if (scene_quiet) return;
+    pyre_bank_play(&bank, score);
 }
 
 typedef struct {
@@ -248,6 +174,10 @@ int main(int argc, char **argv) {
     memset(&sink, 0, sizeof(sink));
     int stats = 0;
 
+    /* The documents, bound to this host's state before any script can name one of them. */
+    pyre_docs_bind(&pw, &doc_char, doc_clip, &doc_clip_len);
+    PyreFiles docs = pyre_docs_files();
+
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--bmp") && i + 1 < argc)      { snprintf(sink.fmt, sizeof(sink.fmt), "%s", argv[++i]); }
         else if (!strcmp(argv[i], "--save") && i + 1 < argc) save = argv[++i];
@@ -258,7 +188,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(argv[i], "--stats"))                stats = 1;
         else if (!strcmp(argv[i], "--quiet"))                scene_quiet = 1;
         else if (!strcmp(argv[i], "--words"))              { PyreVm vm; py_reg_world(&vm, &pw); py_reg_audio(&vm, &ps);
-                                                              py_reg_files(&vm, &doc_files); py_reg_scene(&vm, &pscene, &pw, &ps);
+                                                              py_reg_files(&vm, &docs); py_reg_scene(&vm, &pscene, &pw, &ps);
                                                               print_words(&vm); return 0; }
         else if (!strcmp(argv[i], "-h") || !strcmp(argv[i], "--help")) { usage(argv[0]); return 0; }
         else if (!script) script = argv[i];
@@ -270,7 +200,7 @@ int main(int argc, char **argv) {
     PyreVm vm;
     py_reg_world(&vm, &pw);      /* initialises the machine */
     py_reg_audio(&vm, &ps);      /* registers into it, never over it */
-    py_reg_files(&vm, &doc_files);   /* load/save/new, dispatching on the path's extension */
+    py_reg_files(&vm, &docs);   /* load/save/new, dispatching on the path's extension */
     py_reg_scene(&vm, &pscene, &pw, &ps);   /* at-blocks; cues edit pw.world and the score list */
 
     /* The host attaches its own idea of what a frame is worth. A script that renders three views
@@ -303,11 +233,10 @@ int main(int argc, char **argv) {
     if (pscene.cue_count > 0) {
         if (sink.fmt[0] || sink.hash) {   /* frames-only: the sound card stays closed */
             scene_quiet = 1;
-        } else {
-            scene_audio_card_open();
+        } else if (!scene_quiet) {
+            pyre_bank_open(&bank, "scratch/pyre_sfx", &ps);
             pscene.on_sound = scene_sound;
             pscene.sound_user = NULL;
-            if (!scene_quiet) scene_bank_render();
         }
 
         int last_t = pscene.cues[pscene.cue_count - 1].t;

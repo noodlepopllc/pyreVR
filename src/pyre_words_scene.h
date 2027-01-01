@@ -333,6 +333,52 @@ static int cue_camera(PyreVm *vm, int t) {
     return scene_add_cue(vm, CUE_CAMERA, a, 5);
 }
 
+/* The grid and clock words are the SAME cues seen in easier units, so their scheduled tenses only
+   convert and then record the cue kind the millimetre word already records. That is the entire
+   point: a `place-cell` cue and a `place` cue are the same bytes by the time the clock reaches
+   them, so no scene can tell which one a person wrote, and the two cannot drift apart. */
+static int cue_place_cell(PyreVm *vm, int t) {
+    (void)t;
+    if (!cue_here(vm)) return 0;
+    const long *a = py_args(vm, 5);
+    int defs = scene_of(vm)->world ? scene_of(vm)->world->props.def_count : 0;
+    if (a[4] < 0 || a[4] >= defs) {
+        py_err_v(vm, "place-cell: no prop with that id is defined -- group it above the first at-block", a[4]);
+        return 0;
+    }
+    long args[5] = { py_cell_mm(a[0]), py_cell_mm(a[1]), py_cell_mm(a[2]), a[3], a[4] };
+    return scene_add_cue(vm, CUE_PLACE, args, 5);
+}
+static int cue_camera_cell(PyreVm *vm, int t) {
+    (void)t;
+    if (!cue_here(vm)) return 0;
+    const long *a = py_args(vm, 5);
+    long args[5] = { py_cell_mm(a[0]), py_cell_mm(a[1]), py_cell_mm(a[2]), a[3], a[4] };
+    return scene_add_cue(vm, CUE_CAMERA, args, 5);
+}
+static int cue_look_at(PyreVm *vm, int t) {
+    (void)t;
+    if (!cue_here(vm)) return 0;
+    const long *a = py_args(vm, 6);
+    double ex = a[0] / 1000.0, ey = a[1] / 1000.0, ez = a[2] / 1000.0;   /* eye, mm */
+    long ym, pm;
+    py_look_at(ex, ey, ez, (double)a[3], (double)a[4], (double)a[5], &ym, &pm);
+    long args[5] = { a[0], a[1], a[2], ym, pm };   /* a camera cue, angles solved at record time */
+    return scene_add_cue(vm, CUE_CAMERA, args, 5);
+}
+static int cue_move_cell(PyreVm *vm, int t) {
+    (void)t;
+    if (!cue_here(vm)) return 0;
+    const long *a = py_args(vm, 4);
+    if (!cue_entity_ok(vm, "move-cell", a[0])) return 0;
+    long args[4] = { a[0], py_cell_mm(a[1]), py_cell_mm(a[2]), py_cell_mm(a[3]) };
+    return scene_add_cue(vm, CUE_MOVE, args, 4);
+}
+/* A converter, not an action: inside a block it just turns the clock hour into the yaw the next
+   cue's argument wants, exactly as it does above the blocks. It records nothing and asks for a
+   tense of its own -- the number on the stack is what changes, which is true in both tenses. */
+static int cue_oclock(PyreVm *vm, int t) { (void)t; return w_oclock(vm); }
+
 /* ---------------------------------------------------------------- the host's clock -------- */
 
 /* The pose one entity's clip is at, clock in milliseconds: the same eased segment walk the
@@ -506,6 +552,7 @@ static void py_reg_scene(PyreVm *vm, PyreScene *sc, PyreWorld *pw, PyreScores *p
     /* NULL immediate meaning: outside a block these words have no "now" -- the dispatcher's
        cue path is their only door, and cue_here says so if one is called outside a block. */
     py_reg2(vm, "move",  "( id x_mm y_mm z_mm -- )",           4, 0, NULL, cue_move);
+    py_reg2(vm, "move-cell", "( id cx cy cz -- )",             4, 0, NULL, cue_move_cell);
     py_reg2(vm, "turn",  "( id yaw_mrad -- )",                 2, 0, NULL, cue_turn);
     py_reg2(vm, "play",  "( id clip_path -- )",                2, 0, NULL, cue_play);
     py_reg2(vm, "clip",  "( id clip_path -- )",                2, 0, NULL, cue_clip);
@@ -516,6 +563,10 @@ static void py_reg_scene(PyreVm *vm, PyreScene *sc, PyreWorld *pw, PyreScores *p
     py_cue (vm, "camera", cue_camera);   /* the world table's word, given its scheduled tense */
     py_cue (vm, "place",  cue_place);    /* ... and so is placing a prop: the only difference
                                             between the two tenses of `place` is when */
+    py_cue (vm, "place-cell",  cue_place_cell);
+    py_cue (vm, "camera-cell", cue_camera_cell);
+    py_cue (vm, "look-at",     cue_look_at);
+    py_cue (vm, "o'clock",     cue_oclock);
 }
 
 #endif /* PYRE_WORDS_SCENE_H */

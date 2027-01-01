@@ -24,6 +24,7 @@
 #include "voxel_world.h"
 #include "prop_mesh.h"
 #include "pvr_engine.h"
+#include <math.h>      /* atan2/sqrt for look-at; tcc has the double forms, so cast at the boundary */
 
 /* A finished frame: the engine's own pixel array, top-down, plus which `render` produced it. The
    word table hands this to the host and never looks at it. That split is what keeps a script
@@ -312,6 +313,75 @@ static int w_place(PyreVm *vm) {
     return prop_place(vm, a[0], a[1], a[2], a[3], a[4]);
 }
 
+/* ---------------- authoring in the units a scene is thought in ----------------
+
+   A cell is one metre and a metre is a thousand millimetres, so a grid coordinate is just a
+   millimetre coordinate with three zeros left off -- the same conversion `set`/`box`/`floor` imply
+   when they address a cell. These words hand the engine the millimetres it has always wanted and
+   change nothing below them: a prop placed at cell 22 lands exactly where a wall built at cell 22
+   stands, because both halves did the same multiply. The mm words stay, and say the same thing; a
+   script picks whichever is easier to read and cannot make the two disagree. */
+static long py_cell_mm(long cell) { return cell * 1000; }
+
+/* Aim from an eye at a target: yaw turns from +Z toward +X (yaw 0 is +Z, the engine's own forward),
+   and pitch is POSITIVE looking down. When the target is straight above or below there is no
+   horizontal run to take an atan2 of -- atan2(0,0) is undefined and would point the camera
+   nowhere -- so yaw holds and pitch goes vertical. That guard is the whole reason this is a
+   function and not one line. */
+static void py_look_at(double ex, double ey, double ez, double tx, double ty, double tz,
+                       long *yaw_mrad, long *pitch_mrad) {
+    double dx = tx - ex, dy = ty - ey, dz = tz - ez;
+    double hyp = sqrt(dx * dx + dz * dz);
+    double yaw, pitch;
+    if (hyp < 1e-9) {
+        yaw   = 0.0;
+        pitch = (dy < 0.0) ? 1.5707963267948966 : (dy > 0.0 ? -1.5707963267948966 : 0.0);
+    } else {
+        yaw   = atan2(dx, dz);
+        pitch = atan2(-dy, hyp);
+    }
+    *yaw_mrad   = (long)(yaw   * 1000.0 + (yaw   < 0 ? -0.5 : 0.5));
+    *pitch_mrad = (long)(pitch * 1000.0 + (pitch < 0 ? -0.5 : 0.5));
+}
+
+static int w_place_cell(PyreVm *vm) {
+    const long *a = py_args(vm, 5);
+    return prop_place(vm, py_cell_mm(a[0]), py_cell_mm(a[1]), py_cell_mm(a[2]), a[3], a[4]);
+}
+
+/* A cell is a metre, so a grid coordinate IS a world metre: no multiply on the position, only the
+   orientation is un-scaled from what the script wrote. */
+static int w_camera_cell(PyreVm *vm) {
+    const long *a = py_args(vm, 5);
+    PvrCamera cam = { (float)a[0], (float)a[1], (float)a[2],
+                      (float)(a[3] / 1000.0), (float)(a[4] / 1000.0) };
+    pvr_set_camera(&cam);
+    return 1;
+}
+
+/* The eye in millimetres, like `camera`; the target in cells, like the ground it names. Both are
+   positions in one sentence, and the point is that the script never computes a yaw or a pitch. */
+static int w_look_at(PyreVm *vm) {
+    const long *a = py_args(vm, 6);
+    double ex = a[0] / 1000.0, ey = a[1] / 1000.0, ez = a[2] / 1000.0;   /* eye, mm -> m */
+    double tx = (double)a[3], ty = (double)a[4], tz = (double)a[5];      /* target, cells == m */
+    long ym, pm;
+    py_look_at(ex, ey, ez, tx, ty, tz, &ym, &pm);
+    PvrCamera cam = { (float)ex, (float)ey, (float)ez, (float)(ym / 1000.0), (float)(pm / 1000.0) };
+    pvr_set_camera(&cam);
+    return 1;
+}
+
+/* A clock face seen from above: 12 is +Z, and the hand turns toward +X -- which is exactly which
+   way yaw turns -- so the hour IS the yaw, thirty degrees of it an hour. 3 o'clock is yaw 90
+   degrees, 9 o'clock is yaw 270, and there is no table to get wrong because there is no table. */
+static int w_oclock(PyreVm *vm) {
+    const long *a = py_args(vm, 1);
+    long h = a[0] % 12;
+    if (h < 0) h += 12;
+    return py_push(vm, h * 30000);          /* 12 -> 0, so twelve and noon are the same heading */
+}
+
 static int w_prop(PyreVm *vm) {
     PyreWorld *pw = pw_of(vm);
     const long *a = py_args(vm, 1);
@@ -381,12 +451,16 @@ static const struct { const char *name, *sig; int nargs, nrets; PyreWordFn fn; }
     { "add-tri",    "( ax ay az bx by bz cx cy cz colour -- )", 10, 0, w_prop_add_tri },
     { "prop",       "( name -- id )",                         1, 1, w_prop   },
     { "place",      "( x_mm y_mm z_mm yaw_mrad id -- )",       5, 0, w_place  },
+    { "place-cell", "( cx cy cz yaw_mrad id -- )",             5, 0, w_place_cell },
+    { "o'clock",    "( clock -- yaw_mrad )",                  1, 1, w_oclock  },
     { "props",      "( -- defs )",                            0, 1, w_props   },
     { "placed",     "( -- instances )",                       0, 1, w_placed  },
     { "prop-tris",  "( -- tris )",                            0, 1, w_prop_tris },
     { "prop-tri-count", "( -- tris )",                        0, 1, w_prop_tri_count },
     { "tris",       "( -- tris )",                            0, 1, w_tris    },
     { "camera",     "( x_mm y_mm z_mm yaw_mrad pitch_mrad -- )", 5, 0, w_camera },
+    { "camera-cell","( cx cy cz yaw_mrad pitch_mrad -- )",    5, 0, w_camera_cell },
+    { "look-at",    "( x_mm y_mm z_mm cx cy cz -- )",         6, 0, w_look_at },
     { "render",     "( -- )",                                 0, 0, w_render  },
 };
 

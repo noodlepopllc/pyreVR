@@ -50,6 +50,9 @@ before.
 | **`src/voxel_editor.c`** | **Win32 Voxel Block Builder.** Place and erase blocks in a live 3D viewport, scale the preview dummy, load arena presets, and save/load `level.world` for use by `fighter_game.exe`. |
 | **`src/pyre_vm.h`** | **Scripting Core.** Tokenizer, integer data stack, arity-checked word dispatch. Knows nothing about voxels or meshes: words reach their state through an opaque `ctx` (and second, third and fourth slots, `ctx2`/`ctx3`/`ctx4`, so a host can run its tables side by side), so a new domain is a new word table, never an edit here. Quoted tokens are string literals: the text lives in the core's table and a negative handle goes on the stack, so the stack stays integer-only even where paths do. Words have two tenses: what a word does *now*, and what it *means* when an `at` block schedules it — `py_reg2` registers both, `py_cue` gives a word already registered by another table its scheduled tense, so `camera` stays one word with one meaning in either tense. Inside a block a word with no scheduled meaning is an error rather than a fall-through: a script that looks scheduled but is not is worse than one that says it cannot be. Its own words — `CONSTANT`, `show`, the asserts — are registered by `py_init` into every host, because self-testing belongs to the language and not to any domain; `at`'s counterpart `end` needs no word, since the dispatcher is what knows a block has closed. |
 | **`src/pyre_run.c`** | **Console Script Runner.** Runs a build, music or scene script with no window, decides what the frames, scores and cues it produces become — a level file, images, one wav, a folder of wavs, a cue sheet played on a fixed clock — and exits nonzero when an `assert-` fails. For a script of `at` blocks it owns the clock: one fixed step per frame, cues performed as the step reaches them, one second of tail past the last, and the sound card open only when nothing is asking for frames (`--quiet` declines it outright). The headless front door for the same operations the GUI editors perform. |
+| **`src/pyre_view.c`** | **Script Previewer.** The same language with a window: it loads any `.pyre` and plays it — frames blitted to the screen through the frame sink the console fills with a BMP writer, cues performed on a wall clock instead of the runner's fixed steps, the score's stings played from the bank the audio words rendered. Which kind of script it is does not matter: a build gets its rendered frames, a tune gets an audition laid end to end with the same seam `--wav` uses, a scene gets its cue sheet. `Space` replays, `Esc` quits, `M` mutes, `File>Open` loads another. It exists to make the portability claim a thing you can run: a script says what happens, the host decides what it costs to watch. |
+| **`src/pyre_play.h`** | **What a score becomes, for a host that plays it.** Renders each score of a score list to a bank of wav files and sounds them one at a time through `PlaySound`, which it resolves out of `winmm.dll` at runtime — the `comdlg32` rule `pick_file.h` documents, applied to a sound card that may not exist. `pyre_run` and `pyre_view` call the same two functions, so a `sfx` cue cannot mean one thing in a console and another in a window. |
+| **`src/pyre_docs.h`** | **The document tables a host registers.** The `PyreFileKind` entries behind `load`/`save`/`new` — `.world`, `.char`, `.anim` — bound to whichever character, clip and level the host happens to be editing. Shared for the same reason as the header above: `"x.world" load` has to mean the same bytes in either program. |
 | **`src/pyre_words_world.h`** | **World Word Table.** The voxel/box/stairs/prop/camera words, each a thin wrapper over the same C functions the editor keys call, plus the two words that *author* a prop (`group`, `add-box`) and the two that name and place one (`prop`, `place`). Registers itself into a `PyreVm` through `ctx`, which is the seam every future domain (meshes, bones, animation) will use. |
 | **`src/pyre_words_file.h`** | **Document Word Table.** `load`/`save`/`new` — the words that read and write whole files, dispatched on the path's extension through a `PyreFileKind` map the *host* registered (`.world`/`.char`/`.anim` for `pyre_run`). The one table that touches disk, and still the one that names no format: it knows suffixes and function pointers, never file layouts. |
 | **`src/pyre_words_audio.h`** | **Audio Word Table.** The `note`/`slide`/`adsr`/`gain` words that build chip-synth scores — plural, since a `score-next` opens the next one and one file can be a game's whole sound bank — each word a validating wrapper over `pvr_audio.h`'s `ChipNote`. Same rule as the world table: words append to the host's memory and never render or write — the host's `--wav` calls the synth, or its game feeds the notes to the mixer. |
@@ -85,6 +88,7 @@ tcc/tcc.exe -O2 -Isrc src/voxel_editor.c src/pvr_engine.c src/mannequin.c -luser
 tcc/tcc.exe -O2 -Isrc src/anim.c       src/pvr_engine.c src/mannequin.c -o bin/anim.exe
 tcc/tcc.exe -O2 -Isrc src/anim_view.c  src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/anim_view.exe
 tcc/tcc.exe -O2 -Isrc src/pyre_run.c    src/pvr_engine.c src/mannequin.c -o bin/pyre_run.exe
+tcc/tcc.exe -O2 -Isrc src/pyre_view.c   src/pvr_engine.c src/mannequin.c -luser32 -lgdi32 -o bin/pyre_view.exe
 tcc/tcc.exe -O2 -Isrc src/sfx.c -o bin/sfx.exe
 
 ./bin/char_editor.exe
@@ -351,6 +355,40 @@ one distance everywhere. That is also why furniture stands *on* a floor rather t
 above is a solid metre of cobble, so its surface is at `y = 1000`, and a place at `y = 0` is a table
 buried in the ground.
 
+### Grid coordinates and clock headings
+
+Placing things is easier said in cells than in millimetres, and a heading is easier said as a clock
+hour than as a milliradian. These words are not a second coordinate system: each one converts to the
+millimetre word it stands for and makes the identical engine call, so a scene authored on the grid
+and the same scene authored in millimetres render byte-for-byte the same frame — the fingerprint of a
+`place-cell` timeline and its `place` twin come out equal, cue for cue. The conversion is all there
+is to them; traditional coordinates are untouched.
+
+- **A cell is a metre.** One step of the block grid is `1000` mm, so `place-cell`, `camera-cell` and
+  `move-cell` take grid cells exactly where `place`, `camera` and `move` take millimetres, and simply
+  multiply by `1000` before the call. The cell grid is the ground; the camera floats in the same
+  space in cells now too.
+- **`o'clock` is a heading.** `12` is straight ahead (`0°`, down `+z`), and every hour turns another
+  `30°` to the right — `3` faces `+x`, `6` is behind, `9` faces `-x`. It leaves a yaw in milliradians
+  for any word that takes one: `... 3 o'clock Q place` sets Q facing right. The engine's yaw already
+  grows the same way a clock hand does, so an hour is `hour × 30000` mrad with nothing to look up.
+- **`look-at` aims the camera.** Give it an eye in millimetres and a target in cells; it works out
+  the yaw and pitch, so a camera that frames a doorway is `look-at`, not a yaw you measured by hand.
+  A target straight under the eye looks straight down, guarded so it never divides by zero.
+
+| Word | Stack | |
+| :--- | :--- | :--- |
+| `place-cell` | `( cx cy cz yaw_mrad id -- )` | `place`, with the position in cells. Yaw stays in milliradians (or comes from `o'clock`) |
+| `camera-cell` | `( cx cy cz yaw_mrad pitch_mrad -- )` | `camera`, with the position in cells |
+| `move-cell` | `( id cx cy cz -- )` | `move`, with the position in cells (scheduled tense, like `move`) |
+| `look-at` | `( x_mm y_mm z_mm cx cy cz -- )` | aim from an eye in millimetres at a target in cells |
+| `o'clock` | `( hour -- yaw_mrad )` | a clock hour as a yaw: `12` = 0°, `3` = 90°, each hour `30°` |
+
+Each of these has both tenses, so it reads the same in a build script and inside an `at` block.
+Everything is still whole integers — `place-cell 2 5 3 ...` lands on a cell corner, and half a cell is
+written in millimetres (`place 2500 ...`), because the stack carries integers and `2.5` is not a
+number pyre has.
+
 Props live beside the voxel grid, not in it. A table would otherwise be 78 thousand cells of timber
 to store and mesh for five planks, and a chair turned thirty degrees is not a staircase of cells.
 The triangles go to the rasteriser the way a voxel face does, so a prop behind a wall is hidden by
@@ -510,6 +548,40 @@ has never heard of pipe-delimited voxels or `K|` keyframe lines, exactly like th
 touch disk. What changed is the promise scripts make: `"walk.anim" load` means the same document
 in every host that registered `.anim`, which is a stronger claim than a stack value's, and worth
 the exception.
+
+### The host that blits: the previewer (`bin/pyre_view.exe`)
+
+The sentence above about a host that "blits to a window" is `bin/pyre_view.exe`: the same language,
+the same four word tables, the same `py_run_file`, and a window. `render` hands its pixel array to a
+sink that copies it into the back buffer, and the frame reaches the screen in one `BitBlt`.
+
+```sh
+./bin/pyre_view.exe                    # play scene.pyre
+./bin/pyre_view.exe showcase.pyre      # play that show instead, with its five stings
+./bin/pyre_view.exe jingle.pyre        # a tune with no frames in it gets an audition
+./bin/pyre_view.exe props.pyre         # a build, and the frame it rendered
+./bin/pyre_view.exe --quiet show.pyre  # no sound card, for a machine with none
+```
+
+Two clocks, deliberately. `pyre_run` steps a scene a fixed 33 ms per frame, because the frames it
+writes must not depend on how busy the machine is — that is what makes a fingerprint a fingerprint,
+and it is the right choice for a test. It is the wrong one for a person: 191 fixed steps finish in
+3.4 seconds here, so a six-second show arrives in three and every sting lands before the picture it
+belongs to. The previewer advances by elapsed real time and draws whichever frame the moment happens
+to be. What fires, when, and what each cue does is identical in both hosts; the only thing a slow
+machine can change in this one is how many of the frames in between reach the screen. Verified by
+photographing the window at 2 700 ms and 5 300 ms into `showcase.pyre` and matching each shot against
+the frames `--bmp` writes: 2 673 ms and 5 280 ms, which is where the wall clock says they belong.
+
+Replaying is not re-running the script. A `group` twice is twelve templates, a `place` cue appends,
+`score-next` twice doubles the bank, and the cue sheet doubles with them. So the player snapshots
+what the setup did above the first block and restores it on every `Space` — which is also why a body
+placed at `0 0 0` is on the stage at frame one and a body placed by a cue is not.
+
+What the two hosts share lives in two headers rather than in either of them: `pyre_play.h` is what a
+`sfx` cue sounds like, and `pyre_docs.h` is what `"x.world" load` loads. That is the point of the
+split — a word that meant one thing in a console and another thing in a window would be two words
+wearing one name, which is the bug this language exists to avoid.
 
 ---
 
